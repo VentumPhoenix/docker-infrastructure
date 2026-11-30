@@ -53,7 +53,7 @@ services:
       retries: 3
       start_period: 30s
     pids_limit: 300
-    mem_limit: 1g
+    mem_limit: 2g
     labels:
       # Reverse proxy (npmplus-docker-sync)
       npm.proxy.domains: ${APP_DOMAIN}
