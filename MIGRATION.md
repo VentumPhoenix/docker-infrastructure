@@ -22,13 +22,13 @@ The new firewall of `npmplus` blocks the internet in `npm-proxy`. Only the new s
    ```
    The networks are unfiltered until the new `firewall` runs (step 2), just like the old per-stack `egress` networks.
 1. **Every app stack, one at a time:** update `.env` → copy volumes → deploy the new file → check. Apps in the old network `npm-frontend` stay reachable, because your current `npmplus` is still attached to it (`npm-legacy`).
-2. **`npmplus` last:** update `.env` → copy the volume `npm-data` → deploy the new file. As long as any app still runs with its old file, deploy it together with the overlay `legacy.override.yml` (`-f <variant file> -f legacy.override.yml`), so NPMplus stays in `npm-frontend` (see [npmplus/README.md](npmplus/README.md#migrating-from-an-existing-network)).
+2. **`npmplus` last:** update `.env` → copy the volume `npm-data` → deploy the new file. As long as any app still runs with its old file, deploy the file of your variant from `npmplus/legacy/` instead, so NPMplus stays in `npm-frontend` (see [npmplus/legacy/README.md](npmplus/legacy/README.md)).
 3. **Check the blocks:** the healthcheck of `firewall` must be healthy. Apps with `egress` (e.g. Paperless mail fetching) must still reach the internet, but not the LAN. Apps with `egress-lan` (e.g. Uptime Kuma) must reach both. Apps without either (e.g. Hastebin) must reach neither. Services that NPMplus proxies to on the host via `host.docker.internal` must still work. A quick test:
    ```sh
    docker run --rm --network egress alpine wget -q --spider -T 5 https://example.com && echo "internet OK"
    docker run --rm --network egress alpine nc -z -w 3 <LAN IP, e.g. your router> 80 || echo "LAN blocked"
    ```
-4. **Finally** deploy `npmplus` with the variant file alone (without `legacy.override.yml`) and delete the old network `npm-frontend`.
+4. **Finally** switch `npmplus` back to the normal variant file (not the one from `legacy/`) and delete the old network `npm-frontend`.
 
 **Stacks already migrated with a per-stack `egress`** (e.g. `authentik`): deploy the new file after step 0. The service moves to the shared network, and the old `<project>_egress` network stays behind unused. Delete it with `docker network rm <project>_egress`.
 

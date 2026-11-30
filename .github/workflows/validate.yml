@@ -31,43 +31,38 @@ jobs:
             fi
           }
 
-          # check <label> <compose files...>
-          check() {
-            label=$1; shift
-            args=()
-            for f in "$@"; do args+=(-f "$f"); done
-            if out=$(docker compose "${args[@]}" --env-file "$env" config -q 2>&1); then
-              if [ -n "$out" ]; then
-                echo "::warning file=$1::$(echo "$out" | tr '\n' ' ')"
-              fi
-              echo "ok    $label"
-            else
-              echo "::error file=$1::$(echo "$out" | tr '\n' ' ')"
-              echo "FAIL  $label"
-              status=1
-            fi
-          }
-
-          for file in */docker-compose*.yml; do
+          # Stack files, plus temporary migration files in a subfolder (e.g. npmplus/legacy/),
+          # which use the .env.example of their stack
+          for file in */docker-compose*.yml */*/docker-compose*.yml; do
+            [ -e "$file" ] || continue
             if [ ! -s "$file" ]; then
               echo "::notice file=$file::skipped (empty file)"
               continue
             fi
-            make_env "$(dirname "$file")"
-            check "$file" "$file"
+            dir=$(dirname "$file")
+            [ -f "$dir/.env.example" ] || dir=$(dirname "$dir")
+            make_env "$dir"
+
+            if out=$(docker compose -f "$file" --env-file "$env" config -q 2>&1); then
+              if [ -n "$out" ]; then
+                echo "::warning file=$file::$(echo "$out" | tr '\n' ' ')"
+              fi
+              echo "ok    $file"
+            else
+              echo "::error file=$file::$(echo "$out" | tr '\n' ' ')"
+              echo "FAIL  $file"
+              status=1
+            fi
             rm -f "$env"
           done
+          exit $status
 
-          # Migration overlays are never deployed alone: check them on top of every variant
-          for overlay in */*.override.yml; do
-            [ -e "$overlay" ] || continue
-            dir=$(dirname "$overlay")
-            make_env "$dir"
-            for file in "$dir"/docker-compose*.yml; do
-              [ -s "$file" ] || continue
-              check "$file + $(basename "$overlay")" "$file" "$overlay"
-            done
-            rm -f "$env"
+      - name: generated migration files up to date
+        run: |
+          status=0
+          for gen in */*/generate.py; do
+            [ -e "$gen" ] || continue
+            python3 "$gen" --check || status=1
           done
           exit $status
 
