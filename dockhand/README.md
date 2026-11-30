@@ -16,5 +16,4 @@ Web UI that deploys and updates all other stacks of this setup.
 - **Docker socket (exception):** Dockhand is the only service besides `socket-proxy` that mounts `/var/run/docker.sock`, and with write access. It needs that to deploy stacks. Whoever controls Dockhand controls the host, so keep its login strong.
 - **No Authentik in front on purpose:** if Authentik breaks, you need Dockhand to fix it. Rely on Dockhand's own login, later additionally restricted to NetBird.
 - **Stack folders:** mounted at the same path inside and outside the container. This makes relative bind mounts in deployed stacks (e.g. `./config.yaml`) resolve on the host. If your stacks live in several folders, add one such mount per folder.
-- **No healthcheck yet:** Dockhand has no documented health endpoint.
 - **Other hosts:** to manage another Docker host with Dockhand, deploy the [remote-host](../remote-host/) stack there. It brings the Hawser agent.
