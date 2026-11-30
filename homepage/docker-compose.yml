@@ -62,6 +62,38 @@ services:
       kuma.homepage.http.url: "https://${APP_DOMAIN}"
       kuma.homepage.http.parent_name: "monitoring"
 
+  # One-shot job: adds the order of the four standard groups (CONVENTIONS § 14) to
+  # settings.yaml, but only if it has no layout yet. Other settings and a layout you
+  # changed stay untouched. Runs after app, which has fixed the owner of the volume by then.
+  config-init:
+    <<: *hardened
+    image: alpine:3.24
+    depends_on:
+      app:
+        condition: service_healthy
+    user: "${PUID:-1000}:${PGID:-1000}"   # writes as the owner of the config files
+    command:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        F=/config/settings.yaml
+        if [ -f "$$F" ] && grep -q '^layout:' "$$F"; then
+          echo "settings.yaml already has a layout, unchanged"
+          exit 0
+        fi
+        [ -f "$$F" ] || printf -- '---\n' > "$$F"
+        printf '\n# Group order, added once by config-init. Edit freely, it is not overwritten.\n' >> "$$F"
+        printf 'layout:\n  - Infrastructure:\n  - Security:\n  - Monitoring:\n  - Apps:\n' >> "$$F"
+        echo "layout added to settings.yaml"
+    volumes:
+      - app-config:/config
+    network_mode: none
+    read_only: true
+    pids_limit: 10
+    mem_limit: 16m
+    restart: "no"   # one-shot job, overrides the anchor
+
 configs:
   app-docker:
     content: |

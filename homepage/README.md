@@ -9,14 +9,7 @@ Dashboard of the setup. Services appear automatically: Homepage reads the `homep
 1. Copy `.env.example` to `.env` and fill in the required block.
 2. Make sure NPMplus runs with the `authentik` variant. Homepage has no login of its own (see below).
 3. Deploy the stack via Dockhand.
-4. Set the group order in `settings.yaml` (volume `app-config`):
-   ```yaml
-   layout:
-     Infrastructure:
-     Security:
-     Monitoring:
-     Apps:
-   ```
+4. The group order is set automatically: the one-shot job `config-init` adds a `layout` with the four standard groups (Infrastructure, Security, Monitoring, Apps) to `settings.yaml` (volume `app-config`), if it has none yet.
 
 ## Notes
 
@@ -29,3 +22,4 @@ Dashboard of the setup. Services appear automatically: Homepage reads the `homep
   ```
   Homepage then also shows the labeled containers of that host. It reaches them via `egress-lan` and NetBird.
 - `docker.yaml` is defined inline in the compose file and points to the socket proxy. Any changes to it belong in the compose file, not in the volume.
+- **Order:** groups follow the `layout` in `settings.yaml`. `config-init` only writes it once: if `settings.yaml` already has a `layout:` line, it changes nothing, so edit the layout freely in the volume (e.g. add a group). Within a group, services are sorted by the label `homepage.weight` (lower first, default `0`), then by name.
