@@ -5,7 +5,7 @@
 
 x-required:
   - ${APP_DOMAIN:?}
-  - ${DB_PASSWORD:?openssl rand -hex 32 (hex only, it's part of a URL)}
+  - ${DB_PASSWORD:?openssl rand -hex 32 (letters and digits only, it's part of a URL)}
 
 x-base: &base
   restart: unless-stopped
