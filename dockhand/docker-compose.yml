@@ -1,6 +1,6 @@
 # Dockhand – deploys and updates all other stacks
 # Upstream: https://github.com/Finsys/dockhand
-# Requires: network npm-proxy (stack npmplus)
+# Requires: networks npm-proxy and egress (stack npmplus)
 # Updates: manual – deployment tool for everything else, a broken update locks you out
 
 x-required:
@@ -107,5 +107,5 @@ networks:
   internal:
     internal: true
   egress:
-    driver_opts:
-      com.docker.network.bridge.enable_icc: "false"
+    name: ${EGRESS_NETWORK:-egress}
+    external: true

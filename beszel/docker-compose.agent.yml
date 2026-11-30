@@ -1,6 +1,6 @@
 # Beszel – lightweight server monitoring (hub) (variant: agent for the local host)
 # Upstream: https://github.com/henrygd/beszel
-# Requires: network npm-proxy (stack npmplus)
+# Requires: networks npm-proxy and egress-lan (stack npmplus)
 # Updates: auto
 
 x-required:
@@ -35,7 +35,7 @@ services:
       - agent-socket:/beszel_socket
     networks:
       npm-proxy:
-      egress:   # connects to agents on other hosts
+      egress-lan:   # connects to agents on other hosts (LAN / NetBird)
         gw_priority: 1   # default route via egress, npm-proxy has no internet
     healthcheck:
       test: ["CMD", "/beszel", "health", "--url", "http://127.0.0.1:8090"]
@@ -93,6 +93,6 @@ networks:
   npm-proxy:
     name: ${NPM_PROXY_NETWORK:-npm-proxy}
     external: true
-  egress:
-    driver_opts:
-      com.docker.network.bridge.enable_icc: "false"
+  egress-lan:
+    name: ${EGRESS_LAN_NETWORK:-egress-lan}
+    external: true

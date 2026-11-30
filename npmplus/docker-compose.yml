@@ -1,6 +1,6 @@
 # NPMplus – reverse proxy with certificates, Docker label sync and a filtered Docker socket
 # Upstream: https://github.com/ZoeyVid/NPMplus
-# Requires: nothing (this stack creates the shared networks npm-proxy and socket-proxy)
+# Requires: nothing (this stack creates the shared networks npm-proxy, socket-proxy, egress and egress-lan)
 # Updates: manual – critical infrastructure, every other stack depends on it
 
 x-required:
@@ -145,12 +145,30 @@ services:
     pids_limit: 100
     mem_limit: 256m
 
+  # One-shot job: Compose only creates networks a service uses. This one joins the shared
+  # networks egress and egress-lan, so they exist for the app stacks.
+  egress-init:
+    <<: *hardened
+    image: alpine:3.24
+    command: ["true"]
+    networks:
+      egress:
+      egress-lan:
+    read_only: true
+    pids_limit: 10
+    mem_limit: 16m
+    restart: "no"   # one-shot job, overrides the anchor
+
   # Adds targeted exceptions to Docker's ICC block (enable_icc=false) and blocks internet and host:
   #   npm-proxy:    only NPMplus (.2) opens connections, the sync (.3) only to NPMplus
   #   npm-proxy:    no internet, except NPMplus (.2, certificates) and CrowdSec (.4, blocklist).
   #                 Apps that need the internet get the network egress (gw_priority: 1).
   #   npm-proxy:    no access to the host itself, except NPMplus (.2, host.docker.internal)
   #   socket-proxy: clients only to the socket proxy (.2), no access to the host itself
+  #   egress:       internet only. No LAN, NetBird, link-local (cloud metadata) or host,
+  #                 except DNS and the own domains via NPMplus (hairpin, 80/443)
+  #   egress-lan:   internet, LAN, NetBird and host, but no link-local (cloud metadata)
+  #   egress, egress-lan: containers can't reach each other, not even with an allowed port
   # Rules live in DOCKER-USER (forwarded traffic) and INPUT (traffic to the host).
   # A missing rule means blocked (fail-closed). The healthcheck verifies everything.
   firewall:
@@ -194,6 +212,27 @@ services:
         INPUT -i ${NPM_PROXY_BRIDGE:-br-npm} -s ${NPM_PROXY_NET_PREFIX:-172.30.0}.2 -j ACCEPT
         INPUT -i ${SOCKET_PROXY_BRIDGE:-br-sockprx} -j DROP
         INPUT -i ${SOCKET_PROXY_BRIDGE:-br-sockprx} -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+        DOCKER-USER -i ${EGRESS_BRIDGE:-br-egress} -d 169.254.0.0/16 -j DROP
+        DOCKER-USER -i ${EGRESS_BRIDGE:-br-egress} -d 100.64.0.0/10 -j DROP
+        DOCKER-USER -i ${EGRESS_BRIDGE:-br-egress} -d 192.168.0.0/16 -j DROP
+        DOCKER-USER -i ${EGRESS_BRIDGE:-br-egress} -d 172.16.0.0/12 -j DROP
+        DOCKER-USER -i ${EGRESS_BRIDGE:-br-egress} -d 10.0.0.0/8 -j DROP
+        DOCKER-USER -i ${EGRESS_BRIDGE:-br-egress} -p tcp --dport 53 -j RETURN
+        DOCKER-USER -i ${EGRESS_BRIDGE:-br-egress} -p udp --dport 53 -j RETURN
+        DOCKER-USER -i ${EGRESS_BRIDGE:-br-egress} -o ${NPM_PROXY_BRIDGE:-br-npm} -d ${NPM_PROXY_NET_PREFIX:-172.30.0}.2 -p udp --dport 443 -j ACCEPT
+        DOCKER-USER -i ${EGRESS_BRIDGE:-br-egress} -o ${NPM_PROXY_BRIDGE:-br-npm} -d ${NPM_PROXY_NET_PREFIX:-172.30.0}.2 -p tcp -m multiport --dports 80,443 -j ACCEPT
+        DOCKER-USER -i ${EGRESS_BRIDGE:-br-egress} -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+        DOCKER-USER -i ${EGRESS_BRIDGE:-br-egress} -o ${EGRESS_BRIDGE:-br-egress} -j DROP
+        DOCKER-USER -i ${EGRESS_LAN_BRIDGE:-br-egress-lan} -d 169.254.0.0/16 -j DROP
+        DOCKER-USER -i ${EGRESS_LAN_BRIDGE:-br-egress-lan} -o ${NPM_PROXY_BRIDGE:-br-npm} -d ${NPM_PROXY_NET_PREFIX:-172.30.0}.2 -p udp --dport 443 -j ACCEPT
+        DOCKER-USER -i ${EGRESS_LAN_BRIDGE:-br-egress-lan} -o ${NPM_PROXY_BRIDGE:-br-npm} -d ${NPM_PROXY_NET_PREFIX:-172.30.0}.2 -p tcp -m multiport --dports 80,443 -j ACCEPT
+        DOCKER-USER -i ${EGRESS_LAN_BRIDGE:-br-egress-lan} -o ${EGRESS_LAN_BRIDGE:-br-egress-lan} -j DROP
+        INPUT -i ${EGRESS_BRIDGE:-br-egress} -j DROP
+        INPUT -i ${EGRESS_BRIDGE:-br-egress} -p tcp --dport 53 -j ACCEPT
+        INPUT -i ${EGRESS_BRIDGE:-br-egress} -p udp --dport 53 -j ACCEPT
+        INPUT -i ${EGRESS_BRIDGE:-br-egress} -p udp --dport 443 -j ACCEPT
+        INPUT -i ${EGRESS_BRIDGE:-br-egress} -p tcp -m multiport --dports 80,443 -j ACCEPT
+        INPUT -i ${EGRESS_BRIDGE:-br-egress} -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
         EOF
         WANT=$$(grep -c . $$D/rules)
 
@@ -209,10 +248,13 @@ services:
         EOF
         chmod +x /usr/local/bin/fw-health
 
-        cleanup() {
+        cleanup() {   # $$1 (optional): regex of rules to keep
           for c in $$CHAINS; do
             $$IPT -S $$c | grep -- "--comment $$TAG" | sed 's/^-A/-D/' \
-              | while read -r rule; do eval "$$IPT $$rule"; done
+              | while read -r rule; do
+                  [ -n "$$1" ] && echo "$$rule" | grep -qE -- "$$1" && continue
+                  eval "$$IPT $$rule"
+                done
           done
         }
         apply() {
@@ -226,7 +268,9 @@ services:
         }
 
         apply
-        trap 'echo "removing rules"; cleanup; exit 0' TERM INT
+        # On stop, the egress rules stay: they only restrict, so egress never runs unfiltered.
+        # The next start replaces them.
+        trap 'echo "removing rules, keeping the egress filters"; cleanup "-i (${EGRESS_BRIDGE:-br-egress}|${EGRESS_LAN_BRIDGE:-br-egress-lan}) "; exit 0' TERM INT
 
         while true; do
           # 1 call per chain: own rules complete, not duplicated and at the top?
@@ -247,7 +291,7 @@ services:
           # 2 calls: Docker's ICC DROP present?
           msg=""
           icc=$$(for c in DOCKER-FORWARD FORWARD; do $$IPT -S $$c 2>/dev/null; done)
-          for br in ${NPM_PROXY_BRIDGE:-br-npm} ${SOCKET_PROXY_BRIDGE:-br-sockprx}; do
+          for br in ${NPM_PROXY_BRIDGE:-br-npm} ${SOCKET_PROXY_BRIDGE:-br-sockprx} ${EGRESS_BRIDGE:-br-egress} ${EGRESS_LAN_BRIDGE:-br-egress-lan}; do
             [ -d /sys/class/net/$$br ] || msg="$$msg bridge $$br missing;"
             echo "$$icc" | grep -q -- "-i $$br -o $$br -j DROP" || msg="$$msg ICC DROP $$br missing;"
           done
@@ -301,3 +345,15 @@ networks:
       config:
         - subnet: ${SOCKET_PROXY_NET_PREFIX:-172.31.0}.0/24
           ip_range: ${SOCKET_PROXY_NET_PREFIX:-172.31.0}.128/25   # fixed IPs below .128
+  egress:   # apps that need the internet join this network (gw_priority: 1)
+    name: ${EGRESS_NETWORK:-egress}
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.name: ${EGRESS_BRIDGE:-br-egress}
+      com.docker.network.bridge.enable_icc: "false"
+  egress-lan:   # like egress, plus LAN, NetBird and the host
+    name: ${EGRESS_LAN_NETWORK:-egress-lan}
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.name: ${EGRESS_LAN_BRIDGE:-br-egress-lan}
+      com.docker.network.bridge.enable_icc: "false"

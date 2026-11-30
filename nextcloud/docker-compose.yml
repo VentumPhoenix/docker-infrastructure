@@ -1,6 +1,6 @@
 # Nextcloud – files, calendar, contacts, with Collabora (office), Whiteboard, ClamAV and SFTP access
 # Upstream: https://github.com/nextcloud/docker, https://github.com/CollaboraOnline/online, https://github.com/nextcloud/whiteboard
-# Requires: network npm-proxy (stack npmplus)
+# Requires: networks npm-proxy and egress (stack npmplus)
 # Updates: manual – Nextcloud can only be upgraded one major version at a time
 
 x-required:
@@ -301,5 +301,5 @@ networks:
   internal:
     internal: true
   egress:
-    driver_opts:
-      com.docker.network.bridge.enable_icc: "false"
+    name: ${EGRESS_NETWORK:-egress}
+    external: true

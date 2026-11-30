@@ -1,6 +1,6 @@
 # Homepage – dashboard with all services, filled automatically from container labels
 # Upstream: https://github.com/gethomepage/homepage
-# Requires: networks npm-proxy and socket-proxy (stack npmplus, variant authentik)
+# Requires: networks npm-proxy, socket-proxy and egress-lan (stack npmplus, variant authentik)
 # Updates: auto
 
 x-required:
@@ -36,7 +36,7 @@ services:
     networks:
       npm-proxy:
       socket-proxy:
-      egress:   # widgets and status checks via public URLs
+      egress-lan:   # widgets and status checks via public URLs, socket proxies of remote hosts via NetBird
         gw_priority: 1   # default route via egress, npm-proxy has no internet
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3000/api/healthcheck"]
@@ -79,6 +79,6 @@ networks:
   socket-proxy:
     name: ${SOCKET_PROXY_NETWORK:-socket-proxy}
     external: true
-  egress:
-    driver_opts:
-      com.docker.network.bridge.enable_icc: "false"
+  egress-lan:
+    name: ${EGRESS_LAN_NETWORK:-egress-lan}
+    external: true

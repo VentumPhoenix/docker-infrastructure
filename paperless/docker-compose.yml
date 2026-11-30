@@ -1,6 +1,6 @@
 # Paperless-ngx – document management: scan, OCR, tag and full-text search all your paper documents
 # Upstream: https://github.com/paperless-ngx/paperless-ngx
-# Requires: network npm-proxy (stack npmplus)
+# Requires: networks npm-proxy and egress (stack npmplus)
 # Updates: manual – updates run database migrations
 
 x-required:
@@ -153,5 +153,5 @@ networks:
   internal:
     internal: true
   egress:
-    driver_opts:
-      com.docker.network.bridge.enable_icc: "false"
+    name: ${EGRESS_NETWORK:-egress}
+    external: true

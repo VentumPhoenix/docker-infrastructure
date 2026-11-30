@@ -12,12 +12,25 @@ What changes when switching an existing deployment to the stacks as they are des
 
 ## Order
 
-The new firewall of `npmplus` blocks the internet in `npm-proxy`. Only the new stack files route outbound traffic through `egress`, so **the app stacks go first and `npmplus` goes last**. Your current `npmplus` already creates the network `npm-proxy`, so the new app stacks can join it right away.
+The new firewall of `npmplus` blocks the internet in `npm-proxy`. Only the new stack files route outbound traffic through `egress` / `egress-lan`, so **the app stacks go first and `npmplus` goes last**. Your current `npmplus` already creates the network `npm-proxy`, so the new app stacks can join it right away. The shared networks `egress` and `egress-lan` don't exist yet, so step 0 creates them.
 
+0. **Create `egress` and `egress-lan` once,** with the new `npmplus` file but without touching your running NPMplus. Only the one-shot service `egress-init` starts, and with it Compose creates both networks. Use the project name your `npmplus` stack has in Dockhand (`docker compose ls`), so the later full deployment adopts the networks:
+   ```sh
+   cd npmplus   # new .env filled in
+   docker compose -p <npmplus-project> -f <variant file> up -d egress-init
+   docker network ls | grep egress   # egress and egress-lan must exist
+   ```
+   The networks are unfiltered until the new `firewall` runs (step 2), just like the old per-stack `egress` networks.
 1. **Every app stack, one at a time:** update `.env` → copy volumes → deploy the new file → check. Apps in the old network `npm-frontend` stay reachable, because your current `npmplus` is still attached to it (`npm-legacy`).
 2. **`npmplus` last:** update `.env` → copy the volume `npm-data` → deploy the new file. As long as any app still runs with its old file, add the temporary `npm-legacy` network (see [npmplus/README.md](npmplus/README.md#migrating-from-an-existing-network)).
-3. **Check the blocks:** the healthcheck of `firewall` must be healthy. Apps with `egress` (e.g. Paperless mail fetching, Uptime Kuma) must still reach the internet, apps without it (e.g. Hastebin) must not. Services that NPMplus proxies to on the host via `host.docker.internal` must still work.
+3. **Check the blocks:** the healthcheck of `firewall` must be healthy. Apps with `egress` (e.g. Paperless mail fetching) must still reach the internet, but not the LAN. Apps with `egress-lan` (e.g. Uptime Kuma) must reach both. Apps without either (e.g. Hastebin) must reach neither. Services that NPMplus proxies to on the host via `host.docker.internal` must still work. A quick test:
+   ```sh
+   docker run --rm --network egress alpine wget -q --spider -T 5 https://example.com && echo "internet OK"
+   docker run --rm --network egress alpine nc -z -w 3 <LAN IP, e.g. your router> 80 || echo "LAN blocked"
+   ```
 4. **Finally** remove `npm-legacy` from `npmplus` and delete the old network `npm-frontend`.
+
+**Stacks already migrated with a per-stack `egress`** (e.g. `authentik`): deploy the new file after step 0. The service moves to the shared network, and the old `<project>_egress` network stays behind unused. Delete it with `docker network rm <project>_egress`.
 
 ## Variables
 
@@ -133,4 +146,5 @@ Delete the old volumes only once the stack runs correctly: `docker volume rm <pr
 | netbird | `netbird-dashboard` → `app`, `netbird-server` → `server` (reachable for NPMplus under the alias `netbird-server`). The proxy host now comes from labels: **delete the manual proxy host in NPMplus first.** |
 | vaultwarden | Was deployed via Portainer in the network `nginx-proxy-manager_default`. Now Dockhand + `npm-proxy`, proxy host from labels: **delete the old proxy host in NPMplus first.** The volume name depends on the old Portainer stack name, check it with `docker volume ls`. |
 | rdpgw, sillytavern | Network-specific `extra_hosts` are commented out in the repo. Uncomment and adjust them locally. |
-| hastebin, uptime-kuma, authentik | Stack network `internal` is now `internal: true` (no internet access). Services that need the internet are in `egress`. |
+| hastebin, uptime-kuma, authentik | Stack network `internal` is now `internal: true` (no internet access). Services that need the internet are in `egress` or `egress-lan`. |
+| all with outbound access | The per-stack `egress` network is replaced by two shared networks from `npmplus`: `egress` (internet only, LAN/NetBird/host blocked) and `egress-lan` (internet plus LAN/NetBird/host). In `egress-lan`: beszel, homepage, rdpgw, semaphore, sillytavern (`app`), uptime-kuma. Exception: `influxdb/docker-compose.telegraf.yml` keeps its own `egress`, because it runs on any host. |

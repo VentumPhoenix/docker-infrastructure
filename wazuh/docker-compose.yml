@@ -1,6 +1,6 @@
 # Wazuh – security monitoring (SIEM/XDR): agents, log analysis, vulnerability detection, file integrity
 # Upstream: https://github.com/wazuh/wazuh-docker (single-node)
-# Requires: network npm-proxy (stack npmplus), host setting vm.max_map_count=262144, config folder (see README)
+# Requires: networks npm-proxy and egress (stack npmplus), host setting vm.max_map_count=262144, config folder (see README)
 # Updates: manual – three components on one version, read the upgrade notes first
 
 x-required:
@@ -204,5 +204,5 @@ networks:
   internal:
     internal: true
   egress:
-    driver_opts:
-      com.docker.network.bridge.enable_icc: "false"
+    name: ${EGRESS_NETWORK:-egress}
+    external: true

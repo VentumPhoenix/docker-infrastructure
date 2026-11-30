@@ -1,6 +1,6 @@
 # RDPGW – remote desktop gateway (RDP over HTTPS), login via Authentik (OIDC)
 # Upstream: https://github.com/bolkedebruin/rdpgw
-# Requires: network npm-proxy (stack npmplus), stack authentik
+# Requires: networks npm-proxy and egress-lan (stack npmplus), stack authentik
 # Updates: auto
 
 x-required:
@@ -65,7 +65,7 @@ services:
     #  - "desktop-pc:10.0.0.10"
     networks:
       npm-proxy:
-      egress:   # RDP hosts in the LAN / NetBird, OIDC discovery at Authentik
+      egress-lan:   # RDP hosts in the LAN / NetBird, OIDC discovery at Authentik
         gw_priority: 1   # default route via egress, npm-proxy has no internet
     healthcheck:   # no health endpoint, so check that the gateway process runs (busybox pgrep, Alpine)
       test: ["CMD", "pgrep", "rdpgw"]
@@ -100,6 +100,6 @@ networks:
   npm-proxy:
     name: ${NPM_PROXY_NETWORK:-npm-proxy}
     external: true
-  egress:
-    driver_opts:
-      com.docker.network.bridge.enable_icc: "false"
+  egress-lan:
+    name: ${EGRESS_LAN_NETWORK:-egress-lan}
+    external: true

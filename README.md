@@ -40,13 +40,14 @@ Every stack folder contains a `docker-compose.yml`, a `.env.example` and a `READ
 ```
 Internet ──80/443──▶ NPMplus ──npm-proxy──▶ app of each stack ──internal──▶ its database
                         ▲                         │
-                        │ labels                  └──egress──▶ internet (only if needed)
-               npmplus-docker-sync
+                        │ labels                  ├──egress──────▶ internet (only if needed)
+               npmplus-docker-sync               └──egress-lan──▶ internet + LAN/NetBird/host (only if needed)
                         │
               socket-proxy (read-only Docker API) ◀── AutoKuma, Homepage
 ```
 
 - **Only NPMplus publishes ports.** Apps join the shared network `npm-proxy`, where only NPMplus may open connections to them. Apps can't reach each other.
+- **Outbound access only on request.** Apps that need the internet join the shared network `egress` (no LAN, NetBird or host). Apps that also need the LAN, NetBird or the host join `egress-lan`. Containers can't reach each other in either.
 - **Labels instead of clicking.** Each app carries labels for three tools:
   - `npm.proxy.*`: [npmplus-docker-sync](https://github.com/VentumPhoenix/npmplus-docker-sync) creates the proxy host and certificate.
   - `kuma.*`: AutoKuma creates the uptime monitor.
@@ -61,7 +62,7 @@ The full rule set is in **[CONVENTIONS.md](CONVENTIONS.md)**. Every variable is 
 
 | Component | Minimum | Why |
 |---|---|---|
-| Docker Engine | **28.0** | `gw_priority` on the `egress` network (default route for apps, because `npm-proxy` has no internet) |
+| Docker Engine | **28.0** | `gw_priority` on the `egress` / `egress-lan` networks (default route for apps, because `npm-proxy` has no internet) |
 | Docker Compose | **v2.33.1** (`docker compose`, not the old `docker-compose`) | `gw_priority` in compose files |
 | Host | Linux with iptables (nft or legacy) | the `firewall` of the `npmplus` stack manages `DOCKER-USER` and `INPUT` |
 

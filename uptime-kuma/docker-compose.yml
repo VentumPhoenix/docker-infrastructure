@@ -1,6 +1,6 @@
 # Uptime Kuma – uptime monitoring, monitors are created automatically from container labels (AutoKuma)
 # Upstream: https://github.com/louislam/uptime-kuma, https://github.com/BigBoot/AutoKuma
-# Requires: networks npm-proxy and socket-proxy (stack npmplus)
+# Requires: networks npm-proxy, socket-proxy and egress-lan (stack npmplus)
 # Updates: auto
 
 x-required:
@@ -34,7 +34,7 @@ services:
     networks:
       npm-proxy:
       internal:
-      egress:   # checks external targets
+      egress-lan:   # checks targets in the internet, the LAN and on this host
         gw_priority: 1   # default route via egress, npm-proxy has no internet
     healthcheck:   # same as the image's own healthcheck (Go binary, no curl needed)
       test: ["CMD", "extra/healthcheck"]
@@ -78,7 +78,7 @@ services:
     networks:
       internal:
       socket-proxy:
-      egress:   # socket proxies of remote hosts via NetBird
+      egress-lan:   # socket proxies of remote hosts via NetBird
         gw_priority: 1   # default route via egress
     healthcheck:
       # No curl/wget in the image -> bash /dev/tcp: are Kuma and the socket proxy reachable?
@@ -109,6 +109,6 @@ networks:
     external: true
   internal:
     internal: true
-  egress:
-    driver_opts:
-      com.docker.network.bridge.enable_icc: "false"
+  egress-lan:
+    name: ${EGRESS_LAN_NETWORK:-egress-lan}
+    external: true

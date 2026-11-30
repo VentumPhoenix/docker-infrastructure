@@ -1,6 +1,6 @@
 # NetBird – self-hosted WireGuard mesh VPN (combined server: management, signal, relay, STUN + dashboard)
 # Upstream: https://github.com/netbirdio/netbird, https://github.com/netbirdio/dashboard
-# Requires: network npm-proxy (stack npmplus)
+# Requires: networks npm-proxy and egress (stack npmplus)
 # Updates: manual – remote access to everything depends on it
 
 x-required:
@@ -171,5 +171,5 @@ networks:
     name: ${NPM_PROXY_NETWORK:-npm-proxy}
     external: true
   egress:
-    driver_opts:
-      com.docker.network.bridge.enable_icc: "false"
+    name: ${EGRESS_NETWORK:-egress}
+    external: true

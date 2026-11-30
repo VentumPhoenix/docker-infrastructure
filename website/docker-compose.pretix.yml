@@ -1,6 +1,6 @@
 # Website – template for a website (e.g. Astro/SSR) with Directus as headless CMS (variant: pretix for bookings and shop)
 # Upstream: https://github.com/directus/directus, https://github.com/pretix/pretix
-# Requires: network npm-proxy (stack npmplus), an image of your website (WEB_IMAGE)
+# Requires: networks npm-proxy and egress (stack npmplus), an image of your website (WEB_IMAGE)
 # Updates: manual – CMS + database, updates run migrations
 
 x-required:
@@ -352,5 +352,5 @@ networks:
   internal:
     internal: true
   egress:   # Pretix
-    driver_opts:
-      com.docker.network.bridge.enable_icc: "false"
+    name: ${EGRESS_NETWORK:-egress}
+    external: true

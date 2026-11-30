@@ -39,6 +39,8 @@ These must have the **same value in every stack**.
 |---|---|---|---|---|
 | `NPM_PROXY_NETWORK` | – | `npm-proxy` | Name of the reverse proxy network | every stack |
 | `SOCKET_PROXY_NETWORK` | – | `socket-proxy` | Name of the Docker API network | npmplus, homepage, uptime-kuma |
+| `EGRESS_NETWORK` | – | `egress` | Name of the shared network for internet access (no LAN, NetBird or host) | npmplus, remote-host, every stack with internet access |
+| `EGRESS_LAN_NETWORK` | – | `egress-lan` | Name of the shared network for internet, LAN, NetBird and host access | npmplus, remote-host, beszel, homepage, rdpgw, semaphore, sillytavern, uptime-kuma |
 | `SOCKET_PROXY_HOST` | – | `socket-proxy` | Host name under which the socket proxy is reached | homepage, uptime-kuma |
 | `SOCKET_PROXY_PORT` | – | `2375` | Port of the socket proxy | homepage, uptime-kuma, beszel, remote-host |
 
@@ -49,7 +51,7 @@ These must have the **same value in every stack**.
 | `NETBIRD_IP` | ✅ | – | NetBird IP of **this** host. On the central host: where the NPMplus admin API is published for remote syncs | remote-host, npmplus |
 | `NETBIRD_CENTRAL_IP` | ✅ | – | NetBird IP of the central host (NPMplus, Dockhand, Beszel, Uptime Kuma) | remote-host |
 | `REMOTE_HOST_NAME` | ✅ | – | Short name of a remote host: agent name in Dockhand, group of its proxy hosts in NPMplus | remote-host |
-| `REMOTE_EGRESS_NET_PREFIX` | – | `172.28.0` | Subnet of the egress network of the remote-host stack (the socket proxy allows its gateway) | remote-host |
+| `REMOTE_EGRESS_NET_PREFIX` | – | `172.28.0` | Subnet of the shared `egress` network on a remote host (the socket proxy allows its gateway) | remote-host |
 | `COMPOSE_PROFILES` | ✅ | – | Optional parts of the remote-host stack: `hawser`, `beszel` | remote-host |
 
 ## Database
@@ -202,6 +204,8 @@ Accounts an automation tool uses to log into an app. Pattern: `<APP>_SERVICE_USE
 | `NPM_PROXY_BRIDGE` | – | `br-npm` | Name of the Linux bridge of `npm-proxy` (used by `firewall`, max. 15 characters) |
 | `SOCKET_PROXY_NET_PREFIX` | – | `172.31.0` | First three octets of the `socket-proxy` subnet. Also used by the Beszel `agent` variant, which runs in the host network and has to reach the socket proxy by IP |
 | `SOCKET_PROXY_BRIDGE` | – | `br-sockprx` | Name of the Linux bridge of `socket-proxy` (max. 15 characters) |
+| `EGRESS_BRIDGE` | – | `br-egress` | Name of the Linux bridge of `egress` (used by `firewall`, max. 15 characters) |
+| `EGRESS_LAN_BRIDGE` | – | `br-egress-lan` | Name of the Linux bridge of `egress-lan` (used by `firewall`, max. 15 characters) |
 
 ---
 

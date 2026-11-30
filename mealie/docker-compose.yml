@@ -1,6 +1,6 @@
 # Mealie – recipe manager with meal planner and shopping lists, imports recipes from any URL
 # Upstream: https://github.com/mealie-recipes/mealie
-# Requires: network npm-proxy (stack npmplus)
+# Requires: networks npm-proxy and egress (stack npmplus)
 # Updates: manual – app + database, updates run migrations
 
 x-required:
@@ -120,5 +120,5 @@ networks:
   internal:
     internal: true
   egress:
-    driver_opts:
-      com.docker.network.bridge.enable_icc: "false"
+    name: ${EGRESS_NETWORK:-egress}
+    external: true

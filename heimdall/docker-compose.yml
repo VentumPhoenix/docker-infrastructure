@@ -1,6 +1,6 @@
 # Heimdall – start page with tiles for all your web apps
 # Upstream: https://github.com/linuxserver/Heimdall
-# Requires: network npm-proxy (stack npmplus, variant authentik)
+# Requires: networks npm-proxy and egress (stack npmplus, variant authentik)
 # Updates: auto
 
 x-required:
@@ -64,5 +64,5 @@ networks:
     name: ${NPM_PROXY_NETWORK:-npm-proxy}
     external: true
   egress:
-    driver_opts:
-      com.docker.network.bridge.enable_icc: "false"
+    name: ${EGRESS_NETWORK:-egress}
+    external: true

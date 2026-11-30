@@ -1,6 +1,6 @@
 # Tandoor Recipes – recipe manager with meal planning, shopping lists and nutrition data
 # Upstream: https://github.com/TandoorRecipes/recipes
-# Requires: network npm-proxy (stack npmplus)
+# Requires: networks npm-proxy and egress (stack npmplus)
 # Updates: manual – app + database, updates run migrations
 
 x-required:
@@ -128,5 +128,5 @@ networks:
   internal:
     internal: true
   egress:
-    driver_opts:
-      com.docker.network.bridge.enable_icc: "false"
+    name: ${EGRESS_NETWORK:-egress}
+    external: true

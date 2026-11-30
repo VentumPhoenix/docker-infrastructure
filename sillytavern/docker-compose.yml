@@ -1,6 +1,6 @@
 # SillyTavern – chat frontend for LLMs, outgoing API requests through a VPN (Gluetun)
 # Upstream: https://github.com/SillyTavern/SillyTavern, https://github.com/qdm12/gluetun
-# Requires: network npm-proxy (stack npmplus, variant authentik)
+# Requires: networks npm-proxy, egress and egress-lan (stack npmplus, variant authentik)
 # Updates: auto
 
 x-required:
@@ -43,7 +43,7 @@ services:
     networks:
       npm-proxy:
       internal:
-      egress:   # LLM server in the LAN / NetBird
+      egress-lan:   # LLM server in the LAN / NetBird
         gw_priority: 1   # default route via egress, npm-proxy has no internet
     healthcheck:
       test: ["CMD", "node", "src/healthcheck.js"]
@@ -125,5 +125,8 @@ networks:
   internal:
     internal: true
   egress:
-    driver_opts:
-      com.docker.network.bridge.enable_icc: "false"
+    name: ${EGRESS_NETWORK:-egress}
+    external: true
+  egress-lan:
+    name: ${EGRESS_LAN_NETWORK:-egress-lan}
+    external: true

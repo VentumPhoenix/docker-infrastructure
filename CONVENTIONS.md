@@ -11,7 +11,7 @@ This document defines how every stack in this repository is built. Goal: if you 
 > - Every service uses exactly one anchor: `x-hardened`, or `x-base` if the image needs capabilities
 > - No published ports. Services are reachable only through NPMplus (network `npm-proxy`)
 > - No direct Docker socket, only through `socket-proxy`
-> - Both proxy network names can be changed via variables (defaults `npm-proxy` / `socket-proxy`)
+> - All shared network names can be changed via variables (defaults `npm-proxy` / `socket-proxy` / `egress` / `egress-lan`)
 > - Required variables are listed in `x-required`, optional ones use `${VAR:-default}`
 > - In `.env.example`, required variables come first and optional ones below them
 > - Fixed key order (see [§ 5](#5-key-order))
@@ -52,7 +52,8 @@ A container is trusted neither because it runs on the same host nor because it s
 | Person → web UI | ❌ login required | the app's own login, otherwise Authentik | label `npm.proxy.auth_request` (§ 14) |
 | Service ↔ service (shared networks) | ❌ denied | not possible (ICC off + `firewall` of the `npmplus` stack) | – |
 | Service ↔ service (same stack) | ✅ within the stack | stack network `internal` | `networks: [internal]` |
-| Service → internet / LAN | ❌ denied | stack network `egress` | `egress:` with `gw_priority: 1` |
+| Service → internet | ❌ denied | shared network `egress` (no LAN, NetBird or host) | `egress:` with `gw_priority: 1` |
+| Service → LAN / NetBird / host | ❌ denied | shared network `egress-lan` (internet included) | `egress-lan:` with `gw_priority: 1` |
 | Service → Docker API | ❌ denied | `socket-proxy`, read-only, allowlist | network `socket-proxy` |
 | Service → secrets | only its own | Compose `secrets:` | `secrets: [...]` |
 | Service → host (shared networks) | ❌ denied | not possible from `npm-proxy` / `socket-proxy` (only NPMplus for `host.docker.internal`) | – |
@@ -64,7 +65,11 @@ The layers in detail:
 
 1. **Ingress:** Only NPMplus publishes ports. Apps sit in `npm-proxy`, where only NPMplus may initiate connections to them. Apps can only reply.
 2. **Lateral movement:** `npm-proxy` and `socket-proxy` have inter-container communication disabled. A compromised app cannot reach other apps, only its own stack (via `internal`). It can't reach the host itself through these networks either (SSH, other services on the host), only NPMplus may, for `host.docker.internal`.
-3. **Egress:** No network provides internet access by default. `internal` networks have none (`internal: true`), and the `firewall` of the `npmplus` stack blocks all outbound traffic from `npm-proxy` (except NPMplus itself for certificates and CrowdSec for its blocklist). A service that needs outbound access (fetching mail, app store, VPN tunnel, LAN hosts) gets the stack network `egress`, with `gw_priority: 1` so its default route goes through `egress` and not through `npm-proxy`.
+3. **Egress:** No network provides internet access by default. `internal` networks have none (`internal: true`), and the `firewall` of the `npmplus` stack blocks all outbound traffic from `npm-proxy` (except NPMplus itself for certificates and CrowdSec for its blocklist). A service that needs outbound access joins one of two shared networks, with `gw_priority: 1` so its default route goes through it and not through `npm-proxy`:
+   - `egress`: **internet only** (fetching mail, app store, VPN tunnel). The firewall blocks the LAN (RFC1918), NetBird (`100.64.0.0/10`), link-local addresses (cloud metadata) and the host. Allowed are DNS and the own domains through NPMplus (hairpin, 80/443).
+   - `egress-lan`: internet **plus** LAN, NetBird and the host (monitoring, Ansible, RDP, LLM server in the LAN). Only link-local addresses stay blocked.
+
+   In both, containers can't reach each other (ICC off + `firewall`), not even on an allowed port. They can resolve each other's names through Docker's DNS, so a container learns which others have outbound access, but can't connect to them. When the `firewall` stops, it keeps these rules, so `egress` never runs unfiltered.
    > NPMplus only handles **inbound** traffic. It is not a forward proxy, so outbound connections never go through it. Services of the same stack talk to each other via `internal`, never via their public domain.
    >
    > `gw_priority` needs **Docker Engine 28.0** and **Docker Compose v2.33.1** or newer (see [README](README.md#requirements)). Don't use compose features that need newer versions without updating the requirements table.
@@ -547,23 +552,26 @@ The tag must match the policy:
 
 ## 10. Networks
 
-There are exactly four kinds of networks. Each one stands for one permission (see § 1).
+There are exactly five kinds of networks. Each one stands for one permission (see § 1).
 
 | Network | Type | Permission | Who joins |
 |---|---|---|---|
 | `npm-proxy` | external, created by stack `npmplus` | reachable by NPMplus | **only** the service NPMplus serves (usually `app`) |
 | `socket-proxy` | external, created by stack `npmplus` | read access to the Docker API | **only** services that need the Docker API |
 | `internal` | per stack, `internal: true` | talk to other services in the same stack | every service that talks to other stack services |
-| `egress` | per stack, ICC off | outbound internet access | **only** services that need to reach the internet |
+| `egress` | external, created by stack `npmplus` | outbound internet access, no LAN/NetBird/host | **only** services that need to reach the internet |
+| `egress-lan` | external, created by stack `npmplus` | like `egress`, plus LAN, NetBird and the host | **only** services that need the LAN, NetBird or the host |
 
-### Proxy networks: fixed key, variable name
+### Shared networks: fixed key, variable name
 
-The **key** in the compose file is always `npm-proxy` or `socket-proxy`. Services join the network under that key. The **actual network name** on the host comes from a variable with a default. That way the networks can be renamed without touching a single compose file.
+The **key** in the compose file is always `npm-proxy`, `socket-proxy`, `egress` or `egress-lan`. Services join the network under that key. The **actual network name** on the host comes from a variable with a default. That way the networks can be renamed without touching a single compose file.
 
 | Variable | Default |
 |---|---|
 | `NPM_PROXY_NETWORK` | `npm-proxy` |
 | `SOCKET_PROXY_NETWORK` | `socket-proxy` |
+| `EGRESS_NETWORK` | `egress` |
+| `EGRESS_LAN_NETWORK` | `egress-lan` |
 
 In **every app stack**:
 
@@ -578,8 +586,11 @@ networks:
   internal:
     internal: true
   egress:             # only if needed
-    driver_opts:
-      com.docker.network.bridge.enable_icc: "false"
+    name: ${EGRESS_NETWORK:-egress}
+    external: true
+  egress-lan:         # only if needed
+    name: ${EGRESS_LAN_NETWORK:-egress-lan}
+    external: true
 ```
 
 In the **`npmplus` stack**, which creates the networks, the same name is used:
@@ -595,7 +606,17 @@ networks:
     driver: bridge
     internal: true
     # …
+  egress:
+    name: ${EGRESS_NETWORK:-egress}
+    driver: bridge
+    # …
+  egress-lan:
+    name: ${EGRESS_LAN_NETWORK:-egress-lan}
+    driver: bridge
+    # …
 ```
+
+On remote hosts, the `remote-host` stack creates the same four networks with the same firewall rules, so app stacks run there unchanged.
 
 `npmplus-docker-sync` gets the name from the same variable: `NPM_NETWORK: ${NPM_PROXY_NETWORK:-npm-proxy}`.
 
@@ -604,12 +625,13 @@ networks:
 ### Rules
 
 - **No `ports:`** except in the `npmplus` stack (80/443). All services are reachable only through the reverse proxy. A port is only allowed for protocols that can't go through an HTTP reverse proxy (e.g. SFTP, STUN/UDP). It is then marked as an exception in a comment, made configurable via a variable, and bound to a specific IP if possible.
-- Databases and caches join **only** `internal`, never `npm-proxy` or `egress`.
+- Databases and caches join **only** `internal`, never `npm-proxy`, `egress` or `egress-lan`.
 - `npm-proxy` and `socket-proxy` have inter-container communication disabled (`enable_icc: false` + `firewall`). Apps cannot reach each other there, and `npm-proxy` has no internet access.
 - `internal` is always `internal: true`. It provides no internet access. A stack with only one service doesn't need `internal`.
 - **`egress` only when it's really needed**, and with a comment saying what for. Before adding it, check whether the connection can stay inside the stack instead (e.g. Nextcloud ↔ Collabora via `http://collabora:9980` and `http://app`). If a feature that needs the internet is optional, ask whether it's used.
-- `egress` has ICC disabled. It only provides internet access, not a second path between the stack's services.
-- Every service in `egress` uses map syntax with `gw_priority: 1`, so its default route goes through `egress`:
+- **`egress-lan` instead of `egress` only if the service must reach the LAN, NetBird or the host** (e.g. monitoring checks, Ansible, RDP targets). A service joins one of the two, never both. Reaching the own apps via their public domain works in `egress` (hairpin through NPMplus) and is no reason for `egress-lan`.
+- `egress` and `egress-lan` have ICC disabled and are shared by all stacks. They only provide outbound access, never a path between services, neither between stacks nor inside a stack. Services of the same stack talk via `internal`.
+- Every service in `egress` or `egress-lan` uses map syntax with `gw_priority: 1`, so its default route goes through it:
   ```yaml
       networks:
         npm-proxy:
@@ -618,8 +640,9 @@ networks:
           gw_priority: 1   # default route via egress, npm-proxy has no internet
   ```
 - A **published port** needs a network that isn't `internal`. If a service only has `internal` but publishes a port (e.g. SFTP), it joins `egress` for that, with a comment.
-- `internal` and `egress` get no `name:`. Compose turns them into `<stack>_internal` / `<stack>_egress` automatically.
-- Fixed IPs (`ipv4_address`) exist only in the `npmplus` stack, because the firewall rules rely on them. To keep them from colliding with dynamic addresses, the network splits its subnet: fixed IPs in the lower half (`.2`–`.127`), dynamic ones via `ip_range` in the upper half (`.128/25`).
+- `internal` gets no `name:`. Compose turns it into `<stack>_internal` automatically.
+- **Exception:** stacks meant for hosts without `npmplus` or `remote-host` (e.g. `influxdb/docker-compose.telegraf.yml`) keep a stack-local `egress` with ICC off, because the shared one doesn't exist there.
+- Fixed IPs (`ipv4_address`) exist only in the `npmplus` and `remote-host` stacks, because the firewall rules rely on them. To keep them from colliding with dynamic addresses, the network splits its subnet: fixed IPs in the lower half (`.2`–`.127`), dynamic ones via `ip_range` in the upper half (`.128/25`).
 - Networks that only exist temporarily for a migration (e.g. `npm-legacy` → old `npm-frontend`) are marked with a comment and removed once the migration is done.
 
 ### Docker socket
@@ -844,7 +867,7 @@ There are exactly **four groups**. They are identical in Homepage and Uptime Kum
 ```yaml
 # Example – short description of the service
 # Upstream: https://github.com/example/example
-# Requires: network npm-proxy (stack npmplus)
+# Requires: networks npm-proxy and egress (stack npmplus)
 # Updates: auto
 
 x-required:
@@ -950,8 +973,8 @@ networks:
   internal:
     internal: true
   egress:
-    driver_opts:
-      com.docker.network.bridge.enable_icc: "false"
+    name: ${EGRESS_NETWORK:-egress}
+    external: true
 ```
 
 ### `.env.example`
@@ -976,6 +999,9 @@ DB_PASSWORD=
 
 # Name of the reverse proxy network (must match the npmplus stack)
 #NPM_PROXY_NETWORK=npm-proxy
+
+# Name of the egress network (must match the npmplus stack)
+#EGRESS_NETWORK=egress
 ```
 
 ---
@@ -995,8 +1021,8 @@ DB_PASSWORD=
 - [ ] Secrets passed as files (`secrets:` + `*_FILE`) where the image supports it
 - [ ] DB images with pinned major version
 - [ ] No `ports:`, only `app` in `npm-proxy`, DBs only in `internal`
-- [ ] Proxy networks with `name: ${NPM_PROXY_NETWORK:-npm-proxy}` / `${SOCKET_PROXY_NETWORK:-socket-proxy}`
-- [ ] `internal` with `internal: true`, `egress` only where really needed (internal URLs checked first), with a reason and `gw_priority: 1`
+- [ ] Shared networks external, with `name: ${NPM_PROXY_NETWORK:-npm-proxy}` / `${SOCKET_PROXY_NETWORK:-socket-proxy}` / `${EGRESS_NETWORK:-egress}` / `${EGRESS_LAN_NETWORK:-egress-lan}`
+- [ ] `internal` with `internal: true`, `egress` only where really needed (internal URLs checked first), `egress-lan` only for LAN/NetBird/host, with a reason and `gw_priority: 1`
 - [ ] No direct Docker socket
 - [ ] Volumes named `<service>-<purpose>`
 - [ ] Every container with an explicit healthcheck (except one-shot jobs), `pids_limit`, `mem_limit`

@@ -1,6 +1,6 @@
 # Semaphore UI – web UI for Ansible, Terraform/OpenTofu and scripts: run playbooks, schedules, history
 # Upstream: https://github.com/semaphoreui/semaphore
-# Requires: network npm-proxy (stack npmplus)
+# Requires: networks npm-proxy and egress-lan (stack npmplus)
 # Updates: manual – app + database, updates run migrations
 
 x-required:
@@ -53,7 +53,7 @@ services:
     networks:
       npm-proxy:
       internal:
-      egress:   # runs playbooks against your hosts, clones git repositories, installs Ansible collections
+      egress-lan:   # runs playbooks against your hosts (LAN / NetBird / this host), clones git repositories, installs Ansible collections
         gw_priority: 1   # default route via egress, npm-proxy has no internet
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/ || curl -fs -o /dev/null http://127.0.0.1:3000/"]
@@ -117,6 +117,6 @@ networks:
     external: true
   internal:
     internal: true
-  egress:
-    driver_opts:
-      com.docker.network.bridge.enable_icc: "false"
+  egress-lan:
+    name: ${EGRESS_LAN_NETWORK:-egress-lan}
+    external: true
