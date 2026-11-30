@@ -34,6 +34,7 @@ services:
     networks:
       npm-proxy:
       internal:
+        aliases: [app-internal]   # stack mates address it by this name, see CONVENTIONS § 4
       egress-lan:   # checks targets in the internet, the LAN and on this host
         gw_priority: 1   # default route via egress, npm-proxy has no internet
     healthcheck:   # same as the image's own healthcheck (Go binary, no curl needed)
@@ -67,7 +68,7 @@ services:
       app:
         condition: service_healthy
     environment:
-      AUTOKUMA__KUMA__URL: http://app:3001
+      AUTOKUMA__KUMA__URL: http://app-internal:3001
       # Plain env vars (CONVENTIONS § 8 fallback)
       AUTOKUMA__KUMA__USERNAME: ${KUMA_SERVICE_USER}
       AUTOKUMA__KUMA__PASSWORD: ${KUMA_SERVICE_PASSWORD}
@@ -82,7 +83,7 @@ services:
         gw_priority: 1   # default route via egress
     healthcheck:
       # No curl/wget in the image -> bash /dev/tcp: are Kuma and the socket proxy reachable?
-      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/app/3001 && exec 4<>/dev/tcp/${SOCKET_PROXY_HOST:-socket-proxy}/${SOCKET_PROXY_PORT:-2375}"]
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/app-internal/3001 && exec 4<>/dev/tcp/${SOCKET_PROXY_HOST:-socket-proxy}/${SOCKET_PROXY_PORT:-2375}"]
       interval: 30s
       timeout: 5s
       retries: 3

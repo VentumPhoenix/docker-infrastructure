@@ -32,7 +32,7 @@ Template for a website with a headless CMS: the site itself (e.g. Astro with ser
 
 - **One template, one site:** copy the folder once per website (e.g. `website-club`), then the containers, volumes and proxy hosts get their own names.
 - **Image instead of `build:`:** Dockhand deploys images, so the website is built elsewhere. For a local build, replace `image: ${WEB_IMAGE}` with `build: ./web`.
-- **CMS internally:** the website reads Directus via `http://directus:8055` over `internal`, never via the public domain. Directus only allows CORS requests from the website's domain.
+- **CMS internally:** the website reads Directus via `http://directus-internal:8055` over `internal` (alias, because Directus is also in `npm-proxy`), never via the public domain. Directus only allows CORS requests from the website's domain.
 - **Secrets as files:** Directus reads `SECRET_FILE`, `ADMIN_PASSWORD_FILE` and `DB_PASSWORD_FILE`; pretix reads the database password via its `FILE__` prefix.
 - **No Docker socket for pretix:** the periodic `pretix cron` runs in `pretix-cron`, a second container with the same image, instead of being triggered through the Docker socket (e.g. with Ofelia). It writes a timestamp after every run, and its healthcheck checks that the last run is less than 10 minutes ago.
 - **No internet for the CMS:** Directus and the website have no `egress`. Add it if you use Directus flows or webhooks that call external services.

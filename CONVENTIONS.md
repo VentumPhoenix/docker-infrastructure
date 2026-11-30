@@ -268,7 +268,19 @@ Why:
 | Infrastructure addressed **across stacks** | unique & descriptive | `socket-proxy` |
 
 **Important:** A service name is also a DNS name in every network the service is attached to. Since every stack has an `app`, the name `app` is **ambiguous** in the shared network `npm-proxy`. Therefore:
-- Within a stack (network `internal`), services are addressed by name: `postgres`, `redis`, `app`.
+- Within a stack (network `internal`), services are addressed by name: `postgres`, `redis`.
+- **Exception: targets that are also in `npm-proxy`, `egress` or `egress-lan`** (e.g. an `app` that other services of the stack talk to). Docker resolves a service name to its address in the network the client prefers, and an `internal: true` network always comes last: first the network with `gw_priority`, then the other networks with a gateway, `internal` at the end. So the plain name leads into `npm-proxy` or `egress`, where connections between containers are blocked (the connection hangs until timeout). Such a target gets the alias `<service>-internal` in `internal`, and the stack addresses it only by that name:
+  ```yaml
+      networks:
+        npm-proxy:
+        internal:
+          aliases: [app-internal]   # stack mates address it by this name, see CONVENTIONS § 4
+  ```
+  ```yaml
+      environment:
+        AUTOKUMA__KUMA__URL: http://app-internal:3001
+  ```
+  The alias exists only in `internal`, so it always resolves to the address there. Databases and caches are only in `internal` and keep their plain name.
 - Across stacks, only services with a unique name are addressed by name, e.g. `socket-proxy`. An `app` is never addressed across stacks by its service name.
 - If NPMplus has to address a service by name (e.g. in `npm.proxy.advanced.config`), the service gets a **unique network alias** `<stack>-<service>` in `npm-proxy`:
   ```yaml
@@ -281,7 +293,7 @@ Why:
 
 ### Why `app` and not the product name?
 
-The container name already contains the stack: `nextcloud-app-1`, `nextcloud-collabora-1`. A service named after the product would only repeat it (`nextcloud-nextcloud-1`). With `app`, the same place has the same name in every stack (`depends_on: app`, `http://app:3001`, labels on `app`), and you can see at a glance which container is the main service and which ones belong to it.
+The container name already contains the stack: `nextcloud-app-1`, `nextcloud-collabora-1`. A service named after the product would only repeat it (`nextcloud-nextcloud-1`). With `app`, the same place has the same name in every stack (`depends_on: app`, labels on `app`), and you can see at a glance which container is the main service and which ones belong to it.
 
 ### Networks, volumes, secrets
 
@@ -629,7 +641,7 @@ On remote hosts, the `remote-host` stack creates the same four networks with the
 - Databases and caches join **only** `internal`, never `npm-proxy`, `egress` or `egress-lan`.
 - `npm-proxy` and `socket-proxy` have inter-container communication disabled (`enable_icc: false` + `firewall`). Apps cannot reach each other there, and `npm-proxy` has no internet access.
 - `internal` is always `internal: true`. It provides no internet access. A stack with only one service doesn't need `internal`.
-- **`egress` only when it's really needed**, and with a comment saying what for. Before adding it, check whether the connection can stay inside the stack instead (e.g. Nextcloud ↔ Collabora via `http://collabora:9980` and `http://app`). If a feature that needs the internet is optional, ask whether it's used.
+- **`egress` only when it's really needed**, and with a comment saying what for. Before adding it, check whether the connection can stay inside the stack instead (e.g. Nextcloud ↔ Collabora via `http://collabora-internal:9980` and `http://app-internal`). If a feature that needs the internet is optional, ask whether it's used.
 - **`egress-lan` instead of `egress` only if the service must reach the LAN, NetBird or the host** (e.g. monitoring checks, Ansible, RDP targets). A service joins one of the two, never both. Reaching the own apps via their public domain works in `egress` (hairpin through NPMplus) and is no reason for `egress-lan`.
 - `egress` and `egress-lan` have ICC disabled and are shared by all stacks. They only provide outbound access, never a path between services, neither between stacks nor inside a stack. Services of the same stack talk via `internal`.
 - Every service in `egress` or `egress-lan` uses map syntax with `gw_priority: 1`, so its default route goes through it:
@@ -1022,6 +1034,7 @@ DB_PASSWORD=
 - [ ] Secrets passed as files (`secrets:` + `*_FILE`) where the image supports it
 - [ ] DB images with pinned major version
 - [ ] No `ports:`, only `app` in `npm-proxy`, DBs only in `internal`
+- [ ] Services that stack mates address by name and that are also in `npm-proxy`/`egress`/`egress-lan` have the alias `<service>-internal` in `internal`, and every address uses it
 - [ ] Shared networks external, with `name: ${NPM_PROXY_NETWORK:-npm-proxy}` / `${SOCKET_PROXY_NETWORK:-socket-proxy}` / `${EGRESS_NETWORK:-egress}` / `${EGRESS_LAN_NETWORK:-egress-lan}`
 - [ ] `internal` with `internal: true`, `egress` only where really needed (internal URLs checked first), `egress-lan` only for LAN/NetBird/host, with a reason and `gw_priority: 1`
 - [ ] No direct Docker socket

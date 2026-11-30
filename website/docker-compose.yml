@@ -39,7 +39,7 @@ services:
       HOST: 0.0.0.0
       PORT: "4321"
       # CMS internally, never via the public domain
-      DIRECTUS_URL: http://directus:8055
+      DIRECTUS_URL: http://directus-internal:8055
       # Add the website's own variables here
     networks:
       - npm-proxy
@@ -113,8 +113,9 @@ services:
     volumes:
       - directus-uploads:/directus/uploads
     networks:
-      - npm-proxy
-      - internal
+      npm-proxy:
+      internal:
+        aliases: [directus-internal]   # stack mates address it by this name, see CONVENTIONS § 4
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8055/server/health"]
       interval: 30s
