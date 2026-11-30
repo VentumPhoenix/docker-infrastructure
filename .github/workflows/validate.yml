@@ -15,36 +15,58 @@ jobs:
       - name: docker compose config
         run: |
           status=0
-          for file in */docker-compose*.yml; do
-            if [ ! -s "$file" ]; then
-              echo "::notice file=$file::skipped (empty file)"
-              continue
-            fi
-            dir=$(dirname "$file")
 
-            # .env.example with dummy values for empty required variables.
-            # Variables of the "REQUIRED FOR …" blocks (variants and files for other hosts) are
-            # commented out, so they are uncommented here (everything up to the OPTIONAL block).
+          # .env.example with dummy values for empty required variables.
+          # Variables of the "REQUIRED FOR …" blocks (variants and files for other hosts) are
+          # commented out, so they are uncommented here (everything up to the OPTIONAL block).
+          make_env() {
             env=$(mktemp)
-            if [ -f "$dir/.env.example" ]; then
+            if [ -f "$1/.env.example" ]; then
               awk '
                 /REQUIRED FOR /        { variant = 1 }
                 /OPTIONAL/             { variant = 0 }
                 variant && /^#[A-Z0-9_]+=/ { sub(/^#/, "") }
                 { print }
-              ' "$dir/.env.example" | sed -E 's/^([A-Z0-9_]+)=$/\1=ci-dummy/' > "$env"
+              ' "$1/.env.example" | sed -E 's/^([A-Z0-9_]+)=$/\1=ci-dummy/' > "$env"
             fi
+          }
 
-            if out=$(docker compose -f "$file" --env-file "$env" config -q 2>&1); then
+          # check <label> <compose files...>
+          check() {
+            label=$1; shift
+            args=()
+            for f in "$@"; do args+=(-f "$f"); done
+            if out=$(docker compose "${args[@]}" --env-file "$env" config -q 2>&1); then
               if [ -n "$out" ]; then
-                echo "::warning file=$file::$(echo "$out" | tr '\n' ' ')"
+                echo "::warning file=$1::$(echo "$out" | tr '\n' ' ')"
               fi
-              echo "ok    $file"
+              echo "ok    $label"
             else
-              echo "::error file=$file::$(echo "$out" | tr '\n' ' ')"
-              echo "FAIL  $file"
+              echo "::error file=$1::$(echo "$out" | tr '\n' ' ')"
+              echo "FAIL  $label"
               status=1
             fi
+          }
+
+          for file in */docker-compose*.yml; do
+            if [ ! -s "$file" ]; then
+              echo "::notice file=$file::skipped (empty file)"
+              continue
+            fi
+            make_env "$(dirname "$file")"
+            check "$file" "$file"
+            rm -f "$env"
+          done
+
+          # Migration overlays are never deployed alone: check them on top of every variant
+          for overlay in */*.override.yml; do
+            [ -e "$overlay" ] || continue
+            dir=$(dirname "$overlay")
+            make_env "$dir"
+            for file in "$dir"/docker-compose*.yml; do
+              [ -s "$file" ] || continue
+              check "$file + $(basename "$overlay")" "$file" "$overlay"
+            done
             rm -f "$env"
           done
           exit $status

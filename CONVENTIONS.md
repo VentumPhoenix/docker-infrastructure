@@ -120,6 +120,7 @@ Every stack can come in several variants. They follow a fixed pattern:
 - **Each variant adds exactly one optional feature** on top of the base and is named after that feature: `docker-compose.<feature>.yml`.
 - **Combinations** join the features alphabetically with `-`: `docker-compose.authentik-crowdsec.yml`.
 - Variants are **complete, standalone files**, not override files, because Dockhand always deploys exactly one file.
+- **Exception: temporary migration overlays** (`<purpose>.override.yml`, e.g. `npmplus/legacy.override.yml`). They only exist for a transition, work on top of every variant (`-f <variant> -f <overlay>`), are deployed by hand and say so in their header. They don't start with `docker-compose`, so nobody deploys them alone. CI validates them together with every variant of their stack.
 - Everything a variant adds or changes compared to the base is marked with `# <Feature>:`, e.g. `# Authentik: …`. Everything else is identical to the base, character for character.
 - There is **one `.env.example` per stack** for all variants. Variables that only a variant needs get their own block per feature, right after the required block (`REQUIRED FOR VARIANT crowdsec`).
 - If a stack has variants, its `README.md` lists them in a short table (file, what it adds).
@@ -643,7 +644,7 @@ On remote hosts, the `remote-host` stack creates the same four networks with the
 - `internal` gets no `name:`. Compose turns it into `<stack>_internal` automatically.
 - **Exception:** stacks meant for hosts without `npmplus` or `remote-host` (e.g. `influxdb/docker-compose.telegraf.yml`) keep a stack-local `egress` with ICC off, because the shared one doesn't exist there.
 - Fixed IPs (`ipv4_address`) exist only in the `npmplus` and `remote-host` stacks, because the firewall rules rely on them. To keep them from colliding with dynamic addresses, the network splits its subnet: fixed IPs in the lower half (`.2`–`.127`), dynamic ones via `ip_range` in the upper half (`.128/25`).
-- Networks that only exist temporarily for a migration (e.g. `npm-legacy` → old `npm-frontend`) are marked with a comment and removed once the migration is done.
+- Networks that only exist temporarily for a migration (e.g. `npm-legacy` → old `npm-frontend`) are marked with a comment and removed once the migration is done. They live in a migration overlay, not in the variant files.
 
 ### Docker socket
 

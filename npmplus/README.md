@@ -23,6 +23,8 @@ The entry point of the whole setup: reverse proxy with automatic certificates, p
 | `docker-compose.crowdsec.yml` | CrowdSec with the bouncer built into NPMplus |
 | `docker-compose.authentik-crowdsec.yml` | both |
 
+[`legacy.override.yml`](legacy.override.yml) is not a variant but a temporary overlay for the switch from an older proxy network. It goes on top of any variant file, see [Migrating from an existing network](#migrating-from-an-existing-network).
+
 ## Setup
 
 1. Copy `.env.example` to `.env` and fill in the required block, plus the block of your variant.
@@ -90,23 +92,28 @@ Things to know:
 - **The service user:** `INITIAL_ADMIN_*` only applies to a fresh install. If `NPM_SERVICE_USER` doesn't exist in the old database, create it in the UI afterwards with `NPM_SERVICE_PASSWORD`. `docker-sync` stays unhealthy until then. `check` tells you.
 - **Collisions with labels:** a manual proxy host for `APP_DOMAIN` (or for an app that now gets its host from labels) must be deleted, otherwise the sync can't create its own.
 - **Certificates** with the DNS providers NPMplus replaced or dropped (he, dnspod, online, powerdns, digitalocean, beget, route53) don't renew and must be created again. `check` lists them.
-- **The old networks are joined at runtime.** That survives restarts, but not a recreate of the container (e.g. an update). For longer transitions add them to the compose file as described below.
+- **The old networks are joined at runtime.** That survives restarts, but not a recreate of the container (e.g. an update). For longer transitions use the overlay described below.
 - Going back from NPMplus to nginx-proxy-manager **after** `finish` is not possible (upstream), only through the backup.
 
 ### Migrating from an existing network
 
-If your apps still sit in an older proxy network (e.g. `npm-frontend`), NPMplus can temporarily join both. Add this to the `app` service and the `networks` block, and remove it again once every app has moved to `npm-proxy`:
+If your apps still sit in an older proxy network (e.g. `npm-frontend` of a previous NPM or NPMplus setup), the overlay [`legacy.override.yml`](legacy.override.yml) keeps them working while you migrate their stacks one by one:
 
-```yaml
-services:
-  app:
-    networks:
-      npm-proxy:
-        ipv4_address: ${NPM_PROXY_NET_PREFIX:-172.30.0}.2
-      npm-legacy: {}   # temporary, remove after the migration
-
-networks:
-  npm-legacy:          # temporary, remove after the migration
-    name: npm-frontend
-    external: true
+```sh
+cd npmplus
+# in .env, if the old network isn't called npm-frontend:  LEGACY_NETWORK=<old network>
+docker compose -p <project> -f docker-compose.<variant>.yml -f legacy.override.yml up -d
 ```
+
+What it changes:
+
+- **NPMplus joins the old network,** so existing proxy hosts keep working, including those that forward to container names or IPs of the old network.
+- **`docker-sync` finds apps in both networks:** instead of only `npm-proxy`, it takes the upstream IP from any network NPMplus is in. Old stacks with labels keep their proxy hosts before they move to `npm-proxy`. Apps in neither network are still skipped.
+- **Optional:** `LEGACY_MIGRATE_FROM_REDTH=true` takes over proxy hosts created by [Redth/npm-docker-sync](https://github.com/Redth/npm-docker-sync), if the old stacks used that tool.
+- **Optional, coming from nginx-proxy-manager (jc21) by hand:** a commented block mounts the old `/etc/letsencrypt` for the first start, so NPMplus takes over the certificates. [`migrate-from-npm.sh`](#migrating-from-nginx-proxy-manager) does that automatically, with a backup and rollback, and is the better way.
+
+Things to know:
+
+- **Every deployment needs both files** during the transition, also updates. Dockhand deploys only one file, so deploy this stack by hand meanwhile. A deployment with the variant file alone removes NPMplus from the old network, and the old apps go offline.
+- **The firewall doesn't filter the old network.** Apps there can still reach each other and the internet, as before. The isolation only applies once an app is in `npm-proxy`.
+- **When no app is left** in the old network (`docker network inspect <old network>` shows only NPMplus), deploy the variant file alone again and delete the old network: `docker network rm <old network>`.

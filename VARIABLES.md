@@ -206,6 +206,9 @@ Accounts an automation tool uses to log into an app. Pattern: `<APP>_SERVICE_USE
 | `SOCKET_PROXY_BRIDGE` | – | `br-sockprx` | Name of the Linux bridge of `socket-proxy` (max. 15 characters) |
 | `EGRESS_BRIDGE` | – | `br-egress` | Name of the Linux bridge of `egress` (used by `firewall`, max. 15 characters) |
 | `EGRESS_LAN_BRIDGE` | – | `br-egress-lan` | Name of the Linux bridge of `egress-lan` (used by `firewall`, max. 15 characters) |
+| `LEGACY_NETWORK` | – | `npm-frontend` | Old proxy network that NPMplus joins during a migration (overlay `npmplus/legacy.override.yml`) |
+| `LEGACY_MIGRATE_FROM_REDTH` | – | `false` | `true` lets `docker-sync` take over proxy hosts created by Redth/npm-docker-sync (overlay `npmplus/legacy.override.yml`) |
+| `LEGACY_LETSENCRYPT_DIR` | ◐ | – | Host path of the old `/etc/letsencrypt` of nginx-proxy-manager. Only for the commented first-start block in `npmplus/legacy.override.yml` |
 
 ---
 
