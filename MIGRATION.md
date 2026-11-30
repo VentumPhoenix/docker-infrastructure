@@ -127,6 +127,8 @@ docker compose -p <project> -f docker-compose.yml up -d
 
 Delete the old volumes only once the stack runs correctly: `docker volume rm <project>_<old>`.
 
+How to check the copy, fix owners, copy large volumes with little downtime, and when a database needs a dump instead is in [OPERATIONS.md](OPERATIONS.md).
+
 ## Other changes
 
 | Stack | Change |

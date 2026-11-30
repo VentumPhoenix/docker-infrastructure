@@ -56,7 +56,7 @@ Internet ──80/443──▶ NPMplus ──npm-proxy──▶ app of each stac
 - **No direct Docker socket.** Everything that needs the Docker API goes through a read-only socket proxy.
 - **Secrets as files.** Passwords reach the containers via `/run/secrets/…`, not as environment variables.
 
-The full rule set is in **[CONVENTIONS.md](CONVENTIONS.md)**. Every variable is listed in **[VARIABLES.md](VARIABLES.md)**.
+The full rule set is in **[CONVENTIONS.md](CONVENTIONS.md)**. Every variable is listed in **[VARIABLES.md](VARIABLES.md)**. How to switch a stack to a new compose file and copy, rename or move volumes safely is in **[OPERATIONS.md](OPERATIONS.md)**.
 
 ## Requirements
 
