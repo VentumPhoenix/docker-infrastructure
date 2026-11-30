@@ -728,7 +728,7 @@ In addition to the anchors:
 | Helper service (sync, AutoKuma) | `256m` | `100` |
 | Regular application | `256m`–`512m` | `200` |
 | Database | `512m` | `200` |
-| Reverse proxy (NPMplus) | `512m` | `2048` |
+| Reverse proxy (NPMplus) | `2048m` | `2048` |
 
 - Run as non-root (`user:`) wherever the image supports it.
 - `cap_add` only selectively and with a comment saying what the capability is needed for.
