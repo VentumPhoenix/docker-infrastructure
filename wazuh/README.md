@@ -49,5 +49,5 @@ The passwords exist twice: as hashes or values in the config folder, and in `.en
 - **Passwords as environment variables:** the Wazuh images only read them from the environment (CONVENTIONS § 8 fallback).
 - **Dashboard over HTTPS:** it serves HTTPS with its own certificate, so NPMplus forwards with `scheme: https`.
 - **Healthchecks** use `curl` and `wazuh-control`. They follow the newer upstream compose, but haven't been tested against 4.14.11.
-- **Resources:** plan at least 4–6 GB RAM for the whole stack. The indexer heap is set with `WAZUH_INDEXER_HEAP`.
+- **Resources:** plan at least 7–8 GB RAM for the whole stack (indexer `4g`, manager `2g`, dashboard `1g`). The indexer heap is set with `WAZUH_INDEXER_HEAP` (defaults to `1g`).
 - **Updates:** manual. All three images and the config folder must be on the same version.
