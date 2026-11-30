@@ -806,7 +806,7 @@ Labels go **only on the service that is served** (usually `app`). They always co
 | `kuma.<id>.http.url` | health endpoint if available (`/api/health`), otherwise the start page |
 | `kuma.<id>.http.parent_name` | ID of the Kuma group, matching `homepage.group` (see below) |
 | `homepage.group` | one of the four fixed groups (see below) |
-| `homepage.icon` | name from [Dashboard Icons](https://github.com/homarr-labs/dashboard-icons), usually = stack name |
+| `homepage.icon` | name from [Dashboard Icons](https://github.com/homarr-labs/dashboard-icons), usually = stack name. Check that it exists there (the file name without extension), otherwise take the closest one, e.g. the upstream project name (`haste` for Hastebin) or a generic icon |
 | `homepage.href` | **always** set |
 | `homepage.description` | 1–3 words |
 

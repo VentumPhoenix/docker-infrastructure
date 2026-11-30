@@ -52,7 +52,7 @@ services:
       # Dashboard (Homepage)
       homepage.group: "Apps"
       homepage.name: "Hastebin"
-      homepage.icon: "hastebin"
+      homepage.icon: "haste"   # haste-server, name in Dashboard Icons
       homepage.href: "https://${APP_DOMAIN}"
       homepage.description: "Code snippets"
 

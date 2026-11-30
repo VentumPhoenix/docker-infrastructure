@@ -87,7 +87,7 @@ services:
       # Dashboard (Homepage)
       homepage.group: "Infrastructure"
       homepage.name: "RDP Gateway"
-      homepage.icon: "rdpgw"
+      homepage.icon: "microsoft-remote-desktop"   # Dashboard Icons has no rdpgw icon
       homepage.href: "https://${APP_DOMAIN}"
       homepage.description: "Remote desktop"
 
