@@ -1,11 +1,11 @@
 # Nextcloud – files, calendar, contacts, with Collabora (office), Whiteboard, ClamAV and SFTP access
 # Upstream: https://github.com/nextcloud/docker, https://github.com/CollaboraOnline/online, https://github.com/nextcloud/whiteboard
-# Requires: networks npm-proxy and egress (stack npmplus)
+# Requires: networks npm-proxy, egress and egress-lan (stack npmplus)
 # Updates: manual – Nextcloud can only be upgraded one major version at a time
 
 x-required:
   - ${APP_DOMAIN:?}
-  - ${APP_VERSION:?e.g. 32}
+  - ${APP_VERSION:?e.g. 35}
   - ${DB_PASSWORD:?}
   - ${DB_ROOT_PASSWORD:?}
   - ${COLLABORA_DOMAIN:?}
@@ -57,7 +57,7 @@ services:
       npm-proxy:
       internal:
         aliases: [app-internal]   # stack mates address it by this name, see CONVENTIONS § 4
-      egress:   # app store, updates, Collabora and Whiteboard via their public URLs
+      egress-lan:   # app store, updates, Collabora and Whiteboard via their public URLs, TrueNAS via NetBird
         gw_priority: 1   # default route via egress, npm-proxy has no internet
     healthcheck:   # status.php with the public domain as Host, so the trusted-domain check passes
       test: ["CMD", "curl", "-fs", "-o", "/dev/null", "-H", "Host: ${APP_DOMAIN}", "http://127.0.0.1/status.php"]
@@ -102,7 +102,7 @@ services:
       #- /mnt/nas/nextcloud:/nas
     networks:
       internal:
-      egress:   # background jobs fetch updates, news, federated shares
+      egress-lan:   # background jobs fetch updates, news, federated shares, TrueNAS via NetBird
         gw_priority: 1   # default route via egress, npm-proxy has no internet
     healthcheck:   # cron.sh runs "busybox crond" in the foreground
       test: ["CMD", "busybox", "pgrep", "-f", "crond"]
@@ -305,4 +305,7 @@ networks:
     internal: true
   egress:
     name: ${EGRESS_NETWORK:-egress}
+    external: true
+  egress-lan:
+    name: ${EGRESS_LAN_NETWORK:-egress-lan}
     external: true

@@ -40,7 +40,7 @@ These must have the **same value in every stack**.
 | `NPM_PROXY_NETWORK` | – | `npm-proxy` | Name of the reverse proxy network | every stack |
 | `SOCKET_PROXY_NETWORK` | – | `socket-proxy` | Name of the Docker API network | npmplus, homepage, uptime-kuma |
 | `EGRESS_NETWORK` | – | `egress` | Name of the shared network for internet access (no LAN, NetBird or host) | npmplus, remote-host, every stack with internet access |
-| `EGRESS_LAN_NETWORK` | – | `egress-lan` | Name of the shared network for internet, LAN, NetBird and host access | npmplus, remote-host, beszel, homepage, rdpgw, semaphore, sillytavern, uptime-kuma |
+| `EGRESS_LAN_NETWORK` | – | `egress-lan` | Name of the shared network for internet, LAN, NetBird and host access | npmplus, remote-host, beszel, homepage, nextcloud, rdpgw, semaphore, sillytavern, uptime-kuma |
 | `SOCKET_PROXY_HOST` | – | `socket-proxy` | Host name under which the socket proxy is reached | homepage, uptime-kuma |
 | `SOCKET_PROXY_PORT` | – | `2375` | Port of the socket proxy | homepage, uptime-kuma, beszel, remote-host |
 
