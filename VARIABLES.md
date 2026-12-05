@@ -194,6 +194,7 @@ Accounts an automation tool uses to log into an app. Pattern: `<APP>_SERVICE_USE
 | `PRETIX_INSTANCE_NAME` | – | `pretix` | Name of the pretix instance in emails and the UI | website |
 | `NPM_AUTH_REQUEST_PROVIDERS` | – | `authentik` | Forward-auth providers of the central NPMplus, for remote syncs (`none` without Authentik) | remote-host |
 | `KUMA_REMOTE_DOCKER_HOSTS` | – | (empty) | Socket proxies of remote hosts for AutoKuma, each starting with `;`, e.g. `;tcp://100.64.0.2:2375` | uptime-kuma |
+| `LLAMA_SWAP_API_KEY` | ✅ | – | API key for the llama-swap UI and API (Bearer, `x-api-key` or Basic). Generate: `printf "sk-%s\n" "$(head -c 48 /dev/urandom \| base64)"` | llama-swap |
 
 ## Infrastructure (`npmplus` and `remote-host`)
 
