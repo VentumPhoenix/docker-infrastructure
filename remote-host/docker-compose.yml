@@ -175,7 +175,10 @@ services:
       timeout: 5s
       retries: 3
       start_period: 20s
-    read_only: true
+    # No read_only here on purpose: Compose v5 refuses environment-based secrets in
+    # read-only services ("`file` is the sole supported option"), and file-based secrets
+    # would need a manual file on the host. The image is a scratch binary that writes
+    # nothing; the read-only socket proxy is the security boundary that matters.
     pids_limit: 100
     mem_limit: 256m
 

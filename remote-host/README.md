@@ -64,5 +64,6 @@ Central host (NetBird 100.64.0.1)                Remote host (NetBird 100.64.0.2
 - **Shared NPMplus:** the sync only touches its own proxy hosts (`SYNC_INSTANCE_ID`), never deletes orphans and never adopts hand-made hosts.
 - **Socket proxy via NetBird:** AutoKuma and Homepage of the central host read the labels of this host through it. It's read-only, but `containers/<name>/json` also returns environment variables, the same as on the central host.
 - **Secrets as files:** Hawser token, Beszel key/token and the NPMplus password reach the containers via `/run/secrets`.
+- **No `read_only` on `npmplus-sync`:** Compose v5 rejects environment-based secrets in read-only services (only `file:`-based secrets are accepted, which would need a manual file on the host and break the single-file deployment). The sync is a scratch binary that writes nothing, and the read-only socket proxy is the actual security boundary. `socket-proxy` keeps its `read_only` (no secrets there).
 - **Not tested yet:** the routed path (central NPMplus → NetBird → `npm-proxy` here) relies on Docker 28's `nat-unprotected` mode and NetBird's routing without masquerade. Check it on the first host: `curl http://<app container IP>:<port>` from the central host must answer, from any other host it must not.
 - **Updates:** by hand, like Dockhand itself.
