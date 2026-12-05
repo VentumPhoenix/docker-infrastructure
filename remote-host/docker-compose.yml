@@ -1,5 +1,5 @@
 # Remote host – connects another Docker host (already in NetBird) to the central infrastructure:
-#   Dockhand (Hawser), Beszel (agent), NPMplus (npmplus-docker-sync), Uptime Kuma + Homepage (socket proxy)
+#   Dockhand (Hawser), Beszel (agent), NPMplus (npmplus-docker-sync + gateway), Uptime Kuma + Homepage (socket proxy)
 # Upstream: https://github.com/Finsys/hawser, https://github.com/henrygd/beszel,
 #           https://github.com/VentumPhoenix/npmplus-docker-sync, https://github.com/wollomatic/socket-proxy
 # Requires: NetBird on this host, Docker Engine 28+, the central host (see README)
@@ -8,7 +8,6 @@
 x-required:
   - ${NETBIRD_IP:?NetBird IP of this host, e.g. 100.64.0.2}
   - ${NETBIRD_CENTRAL_IP:?NetBird IP of the central host, e.g. 100.64.0.1}
-  - ${NPM_PROXY_NET_PREFIX:?unique per host, e.g. 172.30.1 (the central host uses 172.30.0)}
   - ${DOCKER_GID:?ls -ln /var/run/docker.sock shows the group ID}
   - ${REMOTE_HOST_NAME:?short name of this host, e.g. vps1}
   - ${NPM_SERVICE_USER:?same service account as in the npmplus stack}
@@ -133,7 +132,7 @@ services:
     mem_limit: 128m
 
   # npmplus-docker-sync: creates proxy hosts for the apps of THIS host in the central NPMplus.
-  # The central NPMplus reaches the apps directly in npm-proxy of this host (NetBird route, see README).
+  # They point to NETBIRD_IP:<npm.proxy.port>, where the gateway below forwards to the app.
   # Always on: it also keeps npm-proxy and egress-lan in existence (Compose only creates networks
   # a service uses). socket-proxy does the same for egress.
   npmplus-sync:
@@ -150,8 +149,9 @@ services:
       NPM_IDENTITY: ${NPM_SERVICE_USER}
       NPM_SECRET_FILE: /run/secrets/npm_password
       NPM_FLAVOUR: npmplus
-      # Upstream = container IP in npm-proxy of this host
       NPM_NETWORK: ${NPM_PROXY_NETWORK:-npm-proxy}
+      # Upstream = the gateway on this host's NetBird IP, the port comes from npm.proxy.port
+      NPM_PROXY_FORWARD_HOST: ${NETBIRD_IP}
       # NPMplus runs elsewhere, so its forward-auth providers can't be detected
       NPM_AUTH_REQUEST_PROVIDERS: ${NPM_AUTH_REQUEST_PROVIDERS:-authentik}
       # Shared NPMplus: never touch hosts of other instances or hand-made ones
@@ -182,9 +182,149 @@ services:
     pids_limit: 100
     mem_limit: 256m
 
+  # Gateway: the only way into the apps of this host. Listens on the NetBird IP, on every port
+  # named in an npm.proxy.port label, accepts only the central host, and forwards each domain
+  # (Host header) to its container in npm-proxy. The config is generated from the labels via
+  # the socket proxy and follows apps that start, stop or change their IP.
+  # Supported labels: npm.proxy.domains (or .domain), npm.proxy.port, npm.proxy.scheme.
+  gateway:
+    # Needs root for ports below 1024 and the nginx worker user, so no *hardened
+    <<: *base
+    image: nginx:stable-alpine
+    depends_on:
+      socket-proxy:
+        condition: service_healthy
+    command:
+      - /bin/sh
+      - -c
+      - |
+        until apk add --no-cache jq openssl >/dev/null 2>&1; do
+          echo "apk add failed, retrying in 10s"
+          sleep 10
+        done
+        D=/run/gw
+        mkdir -p $$D
+        rm -f $$D/heartbeat
+        # Apps with npm.proxy.scheme https: NPMplus talks TLS to the gateway, but doesn't
+        # verify upstream certificates, so a self-signed one is enough
+        [ -s $$D/gw.crt ] || openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=gateway" \
+          -keyout $$D/gw.key -out $$D/gw.crt 2>/dev/null
+
+        cat > $$D/nginx.conf <<'EOF'
+        user nginx;
+        worker_processes 1;
+        pid /run/gw/nginx.pid;
+        error_log stderr warn;
+        events { worker_connections 1024; }
+        http {
+          access_log off;
+          server_tokens off;
+          # Only the central host (NPMplus). The ports listen on the NetBird IP only.
+          allow ${NETBIRD_CENTRAL_IP};
+          deny all;
+          map $$http_upgrade $$connection_upgrade { default upgrade; "" close; }
+          client_max_body_size 0;
+          proxy_http_version 1.1;
+          proxy_request_buffering off;
+          proxy_buffering off;
+          proxy_read_timeout 1h;
+          proxy_send_timeout 1h;
+          proxy_set_header Host $$host;
+          proxy_set_header Upgrade $$http_upgrade;
+          proxy_set_header Connection $$connection_upgrade;
+          # Set by NPMplus already: passed on unchanged, so apps see the real client
+          proxy_set_header X-Real-IP $$http_x_real_ip;
+          proxy_set_header X-Forwarded-For $$http_x_forwarded_for;
+          proxy_set_header X-Forwarded-Proto $$http_x_forwarded_proto;
+          proxy_set_header X-Forwarded-Host $$http_x_forwarded_host;
+          proxy_set_header X-Forwarded-Port $$http_x_forwarded_port;
+          proxy_ssl_verify off;
+          proxy_ssl_server_name on;
+          proxy_ssl_name $$host;
+          ssl_certificate /run/gw/gw.crt;
+          ssl_certificate_key /run/gw/gw.key;
+          ssl_protocols TLSv1.2 TLSv1.3;
+          include /run/gw/servers.conf;
+        }
+        EOF
+
+        # Writes one server block per app: "<port> <scheme> <container IP> <domains> <name>"
+        generate() {
+          wget -qO- "http://127.0.0.1:${SOCKET_PROXY_PORT:-2375}/containers/json" > $$D/containers.json || return 1
+          jq -r --arg net "${NPM_PROXY_NETWORK:-npm-proxy}" '
+            .[]
+            | (.Labels["npm.proxy.domains"] // .Labels["npm.proxy.domain"] // "") as $$domains
+            | (.NetworkSettings.Networks[$$net].IPAddress // "") as $$ip
+            | select($$domains != "")
+            | [(.Labels["npm.proxy.port"] // ""), (.Labels["npm.proxy.scheme"] // "http"),
+               $$ip, ($$domains | gsub("[,; ]+"; " ")), (.Names[0] | ltrimstr("/"))]
+            | @tsv' $$D/containers.json | sort |
+          awk -F'\t' -v listen="${NETBIRD_IP}" '
+            $$3 == "" { print "skipped " $$5 ": not in npm-proxy" > "/dev/stderr"; next }
+            $$1 !~ /^[0-9]+$$/ { print "skipped " $$5 ": no npm.proxy.port label" > "/dev/stderr"; next }
+            $$2 != "http" && $$2 != "https" { print "skipped " $$5 ": unknown scheme " $$2 > "/dev/stderr"; next }
+            ($$1 in scheme) && scheme[$$1] != $$2 {
+              print "skipped " $$5 ": port " $$1 " is already used with " scheme[$$1] > "/dev/stderr"; next }
+            {
+              scheme[$$1] = $$2
+              ssl = ($$2 == "https") ? " ssl" : ""
+              printf "server {\n  listen %s:%s%s;\n  server_name %s;\n  location / { proxy_pass %s://%s:%s; }\n}\n", listen, $$1, ssl, $$4, $$2, $$3, $$1
+            }
+            END {
+              # Unknown domain on a known port: answer 421 instead of the first app
+              for (p in scheme) printf "server {\n  listen %s:%s%s default_server;\n  return 421;\n}\n", listen, p, (scheme[p] == "https") ? " ssl" : ""
+            }'
+        }
+
+        : > $$D/servers.conf
+        nginx -c $$D/nginx.conf || exit 1
+        trap 'nginx -c /run/gw/nginx.conf -s quit; exit 0' TERM INT
+
+        while true; do
+          # nginx can only bind the NetBird IP once it exists (NetBird started after Docker?)
+          if ! ip -4 addr show | grep -q "inet ${NETBIRD_IP}/"; then
+            echo "NetBird IP ${NETBIRD_IP} not on this host yet, waiting"
+          elif generate > $$D/servers.new 2> $$D/skipped.new; then
+            cmp -s $$D/skipped.new $$D/skipped 2>/dev/null || { cat $$D/skipped.new; mv $$D/skipped.new $$D/skipped; }
+            if ! cmp -s $$D/servers.new $$D/servers.conf; then
+              cp $$D/servers.conf $$D/servers.old
+              cp $$D/servers.new $$D/servers.conf
+              if nginx -t -q -c $$D/nginx.conf && nginx -c $$D/nginx.conf -s reload; then
+                echo "config updated: $$(grep -c 'proxy_pass' $$D/servers.conf) app(s)"
+              else
+                echo "new config rejected, keeping the previous one"
+                cp $$D/servers.old $$D/servers.conf
+                cp $$D/servers.new $$D/servers.rejected
+              fi
+            fi
+            date +%s > $$D/heartbeat
+          else
+            echo "socket proxy not reachable: $$(cat $$D/skipped.new)"
+          fi
+          kill -0 "$$(cat $$D/nginx.pid 2>/dev/null)" 2>/dev/null || { echo "nginx not running, starting"; nginx -c $$D/nginx.conf; }
+          sleep 15 &
+          wait $$!
+        done
+    network_mode: host   # binds the NetBird IP on the ports of the labels, which are only known at runtime
+    healthcheck:   # loop alive (last run < 2 min) and nginx running
+      test: ["CMD-SHELL", "[ $$(( $$(date +%s) - $$(cat /run/gw/heartbeat) )) -lt 120 ] && kill -0 $$(cat /run/gw/nginx.pid)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 120s
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE   # apps on ports below 1024 (e.g. 80)
+      - SETUID             # nginx workers run as user nginx
+      - SETGID
+      - CHOWN              # nginx creates its temp folders for the worker user
+    pids_limit: 50
+    mem_limit: 128m
+
   # Same rules as on the central host, adapted for a remote npm-proxy:
-  #   npm-proxy:    reachable only from the central host (NETBIRD_CENTRAL_IP), no internet,
-  #                 no access to this host; apps can't reach each other (ICC off)
+  #   npm-proxy:    no traffic from outside (the central host comes through the gateway on this
+  #                 host), no internet, no access to this host; apps can't reach each other (ICC off)
   #   socket-proxy: clients only to the socket proxy (.2), no access to this host
   #   egress:       internet only. No LAN, NetBird, link-local (cloud metadata) or host, except DNS
   #   egress-lan:   internet, LAN, NetBird and host, but no link-local (cloud metadata)
@@ -220,7 +360,6 @@ services:
         DOCKER-USER ! -i ${NPM_PROXY_BRIDGE:-br-npm} -o ${NPM_PROXY_BRIDGE:-br-npm} -j DROP
         DOCKER-USER -i ${NPM_PROXY_BRIDGE:-br-npm} ! -o ${NPM_PROXY_BRIDGE:-br-npm} -j DROP
         DOCKER-USER -i ${NPM_PROXY_BRIDGE:-br-npm} ! -o ${NPM_PROXY_BRIDGE:-br-npm} -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
-        DOCKER-USER ! -i ${NPM_PROXY_BRIDGE:-br-npm} -o ${NPM_PROXY_BRIDGE:-br-npm} -s ${NETBIRD_CENTRAL_IP} -j ACCEPT
         DOCKER-USER -i ${SOCKET_PROXY_BRIDGE:-br-sockprx} -o ${SOCKET_PROXY_BRIDGE:-br-sockprx} -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
         DOCKER-USER -i ${SOCKET_PROXY_BRIDGE:-br-sockprx} -o ${SOCKET_PROXY_BRIDGE:-br-sockprx} -d ${SOCKET_PROXY_NET_PREFIX:-172.31.0}.2 -j ACCEPT
         INPUT -i ${NPM_PROXY_BRIDGE:-br-npm} -j DROP
@@ -344,18 +483,16 @@ volumes:
 
 networks:
   # Same name as on the central host, so app stacks run here unchanged.
-  # Unique subnet per host; the central host reaches it via a NetBird route.
+  # Only the gateway on this host talks to the apps, so the subnet needn't be unique.
   npm-proxy:
     name: ${NPM_PROXY_NETWORK:-npm-proxy}
     driver: bridge
     driver_opts:
       com.docker.network.bridge.name: ${NPM_PROXY_BRIDGE:-br-npm}
       com.docker.network.bridge.enable_icc: "false"
-      # Docker 28+: allow direct routing to the apps; the firewall above limits it to the central host
-      com.docker.network.bridge.gateway_mode_ipv4: nat-unprotected
     ipam:
       config:
-        - subnet: ${NPM_PROXY_NET_PREFIX}.0/24
+        - subnet: ${NPM_PROXY_NET_PREFIX:-172.30.0}.0/24
   socket-proxy:   # internal: no way out
     name: ${SOCKET_PROXY_NETWORK:-socket-proxy}
     driver: bridge

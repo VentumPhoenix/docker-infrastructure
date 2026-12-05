@@ -201,7 +201,7 @@ Accounts an automation tool uses to log into an app. Pattern: `<APP>_SERVICE_USE
 | Variable | Req. | Default | Description |
 |---|---|---|---|
 | `DOCKER_GID` | ✅ | – | Group ID of the Docker socket on the host: `ls -ln /var/run/docker.sock`. Also used by `remote-host` and `influxdb/docker-compose.telegraf.yml`, which bring their own socket proxy |
-| `NPM_PROXY_NET_PREFIX` | – | `172.30.0` | First three octets of the `npm-proxy` subnet. Change only if it collides. Also used by `gitlab` (trusted proxy IP). **Required and unique per host** in `remote-host` (e.g. `172.30.1`) |
+| `NPM_PROXY_NET_PREFIX` | – | `172.30.0` | First three octets of the `npm-proxy` subnet. Change only if it collides. Also used by `gitlab` (trusted proxy IP) |
 | `NPM_PROXY_BRIDGE` | – | `br-npm` | Name of the Linux bridge of `npm-proxy` (used by `firewall`, max. 15 characters) |
 | `SOCKET_PROXY_NET_PREFIX` | – | `172.31.0` | First three octets of the `socket-proxy` subnet. Also used by the Beszel `agent` variant, which runs in the host network and has to reach the socket proxy by IP |
 | `SOCKET_PROXY_BRIDGE` | – | `br-sockprx` | Name of the Linux bridge of `socket-proxy` (max. 15 characters) |

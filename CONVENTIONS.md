@@ -156,7 +156,7 @@ Some stacks have a part that runs on **other** hosts, or on every host including
 
 It is not a variant: a variant replaces the base on the same host, a component runs **in addition**, somewhere else. In the root README's stack table, it appears in the parent's row.
 
-**Exception – connecting a whole host:** everything a remote host needs to join the central infrastructure (Hawser for Dockhand, the Beszel agent, the remote NPMplus sync, the socket proxy for Uptime Kuma and Homepage, the firewall) lives together in the [`remote-host`](remote-host/) stack, selected with `COMPOSE_PROFILES`. New parts of that kind are added there, not to the parent stack.
+**Exception – connecting a whole host:** everything a remote host needs to join the central infrastructure (Hawser for Dockhand, the Beszel agent, the remote NPMplus sync and the gateway to its apps, the socket proxy for Uptime Kuma and Homepage, the firewall) lives together in the [`remote-host`](remote-host/) stack, selected with `COMPOSE_PROFILES`. New parts of that kind are added there, not to the parent stack.
 
 ### Stack README
 

@@ -57,7 +57,7 @@ The folder [`legacy/`](legacy/) has the same variants with temporary support for
 
 ### Remote hosts
 
-Other Docker hosts join through the [remote-host](../remote-host/) stack. Their syncs talk to the NPMplus admin API via NetBird: enable the commented port `"${NETBIRD_IP}:81:81"` in the compose file and set `NETBIRD_IP` to this host's NetBird IP. The port is then only reachable inside NetBird, restrict it further with a NetBird policy.
+Other Docker hosts join through the [remote-host](../remote-host/) stack. Their syncs talk to the NPMplus admin API via NetBird: enable the commented port `"${NETBIRD_IP}:81:81"` in the compose file and set `NETBIRD_IP` to this host's NetBird IP. The port is then only reachable inside NetBird, restrict it further with a NetBird policy. The proxy hosts of a remote host point to its NetBird IP, where its gateway forwards to the app.
 
 ### Migrating from nginx-proxy-manager
 
