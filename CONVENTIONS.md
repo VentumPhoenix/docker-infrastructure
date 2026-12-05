@@ -395,6 +395,7 @@ services:
 - If an image needs capabilities, `*hardened` plus a targeted `cap_add` is preferred over `*base`. Example from NPMplus: `cap_add: [NET_BIND_SERVICE, SETGID]`. The missing capability shows up in the log.
 - Official database images (`postgres`, `redis`, `mariadb`) switch users and change file ownership on startup. They usually need `CHOWN`, `SETUID`, `SETGID` (sometimes more). If finding the minimal set is too fiddly, `*base` is acceptable for databases, because they sit only in `internal` anyway.
 - `read_only: true` is deliberately **not** part of `x-hardened`, because most apps need to write somewhere. It is set per service wherever the image tolerates it (typically Go binaries, sidecars, init jobs). Writable paths are provided via `tmpfs` if needed.
+- **Never combine `read_only: true` with secrets or configs** (see § 8). Compose refuses `environment:`-based secrets and `content:`-based configs in read-only services ("`file` is the sole supported option", docker/compose #12531) — the container then doesn't start. If such a service needs a secret anyway, drop `read_only` and say why in a comment (example: `npmplus-sync` in `remote-host`).
 
 ---
 
@@ -529,6 +530,7 @@ secrets:
 - **Optional secrets** (e.g. `EMAIL_PASSWORD`, which may be empty) are passed as environment variables with `${VAR:-}`. A Compose secret can't be optional.
 - `compose config` does **not** check whether the variable behind `secrets.<name>.environment` is set. That's why every secret variable must be listed in `x-required`.
 - A service only gets the secrets it actually needs.
+- **No `read_only: true` on services with secrets or configs** (either kind, § 6): Compose only accepts `file:`-based secrets there, and `file:` secrets need a file on the host, which breaks the one-file Dockhand deployment. The choice is always between `read_only` and a secret, and the secret wins — the read-only Docker socket proxy is the security boundary that matters, and the images involved are typically static binaries that write nothing anyway.
 
 ---
 
