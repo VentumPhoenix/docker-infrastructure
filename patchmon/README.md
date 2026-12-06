@@ -16,7 +16,7 @@ Linux patch management: which updates your hosts need, whether they install clea
 1. Copy `.env.example` to `.env` and fill in the required block. The five secrets are generated with `openssl rand -hex`, the comment above each one says which.
 2. Deploy the stack via Dockhand.
 3. Open the domain and **create the admin user** in the UI — there is no bootstrap command or CLI for it.
-4. Add a host in the UI (**Hosts** → add). PatchMon shows a one-line install command with a per-host API key; run it on the target server with root or sudo, and the agent enrols itself. The agent is a single Go binary that only makes outbound connections, so the hosts need no open port and no reachability from the server.
+4. Add a host in the UI (**Hosts** → add). PatchMon shows a one-line install command with a per-host API key; run it on the target server with root or sudo, and the agent enrols itself. The agent is a single Go binary that only makes outbound connections, so the hosts need no open port and no reachability from the server. On Windows the install is a PowerShell script run in an elevated session, and the agent runs as the Windows service `PatchMonAgent` — same outbound model, no WinRM or open port.
 
 ## Notes
 
@@ -28,3 +28,5 @@ Linux patch management: which updates your hosts need, whether they install clea
 - **Secrets:** PatchMon reads its secrets from plain environment variables, it has no `*_FILE` support, so `JWT_SECRET`, `SESSION_SECRET`, `AI_ENCRYPTION_KEY`, the database password and the Redis password are passed as env vars (CONVENTIONS § 8 fallback). Only the database password of the `postgres` container itself goes as a file, because that image supports `POSTGRES_PASSWORD_FILE`.
 - **First run:** the server runs its own database migrations. Because an update can migrate the schema, this stack updates manually — switch off auto-update for it in Dockhand.
 - **Backups:** the `patchmon_postgres-data` volume is backed up with `pg_dump`, not as a raw file copy, see [OPERATIONS.md](../OPERATIONS.md).
+- **Windows hosts:** PatchMon patches them too, not only reports. From agent 2.1.4 it installs Windows Updates through the Windows Update Agent and applications through winget (by exact winget id; apps winget does not know are reported as not patchable, Chocolatey is not collected). Supported: Windows 10/11 (amd64, native ARM64 on Copilot+ PCs) and Server 2019/2022/2025. Limits worth knowing: PatchMon never reboots a Windows host (runs that need it only flag the host as needing a reboot), hosts without winget (often Server Core/LTSC) patch Windows Updates only, WSUS hosts install only WSUS-approved updates, and the server refuses Windows patch runs on agents older than 2.1.4.
+- **Browser RDP for Windows:** the `rdp` variant's `guacd` serves the in-browser RDP sessions — relevant when you want to work on a Windows host from the PatchMon UI instead of an RDP client.
