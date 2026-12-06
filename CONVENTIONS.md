@@ -802,7 +802,8 @@ Labels go **only on the service that is served** (usually `app`). They always co
 |---|---|
 | `npm.proxy.*` | `domains`, `port`, `scheme` are **always** set, even if `scheme` matches the default |
 | `npm.proxy.port` | **internal** container port, as a string |
-| `npm.proxy.auth_request` | `"authentik"` if the app has no login of its own and is worth protecting, always with a comment above it (see below). Comes right after `scheme`. |
+| `npm.proxy.auth_request` | `"authentik"` if the app has no login of its own and is worth protecting, always with a comment above it (see below). Comes right after `scheme`. Forward auth covers the **whole host** – to exempt a path (e.g. an API), add a custom location with `auth_request: "none"` (see below). |
+| `npm.proxy.location.<n>.*` | Custom NPMplus location on one proxy host (npmplus-docker-sync): `path` is required, plus `type`, `forward_port`, `auth_request`, `auth_request_fallback`, `location_config`. A location inherits everything it does not set from the host. `auth_request: "none"` exempts that path from the host's forward auth. |
 | `npm.proxy.advanced.config` | only for nginx settings the other labels can't express (timeouts, buffering, body size), with a comment saying why. Never for forward auth, that's what `auth_request` is for. `$` must be written as `$$`. |
 | Additional services | if a stack serves more than one domain (e.g. Collabora next to Nextcloud), every served service gets its own `npm.proxy.*` and `kuma.*` labels. `homepage.*` only on the main service. |
 | `kuma.<id>.…` | `<id>` = stack/folder name (`kuma.uptime-kuma…`, `kuma.npmplus…`) |
@@ -832,6 +833,8 @@ The header comment of such a stack then says:
 ```yaml
 # Requires: network npm-proxy (stack npmplus, variant authentik)
 ```
+
+If the same app also serves a machine API that must stay reachable without a login (API key instead), the forward auth label cannot cover only part of the host: put the API under its own path and exempt it with a custom location (`npm.proxy.location.0.path`, `npm.proxy.location.0.auth_request: "none"`). Example: the `llama-swap` stack's `qwen-proxy` variant, with the path as a secret variable (`LLAMA_SWAP_API_PATH`).
 
 ### Groups
 

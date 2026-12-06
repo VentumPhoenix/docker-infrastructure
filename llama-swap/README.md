@@ -9,7 +9,7 @@ Local LLM server: runs GGUF models with llama.cpp on the GPU and switches betwee
 | File | What it adds |
 |---|---|
 | `docker-compose.yml` | base |
-| `docker-compose.qwen-proxy.yml` | OpenResty sidecar in front of the app that defaults `reasoning_effort` per request (see [Reasoning proxy](#reasoning-proxy)) |
+| `docker-compose.qwen-proxy.yml` | OpenResty sidecar that defaults `reasoning_effort` per request, the UI behind Authentik, the API without login and optionally under a secret path (see [Reasoning proxy](#reasoning-proxy)) |
 
 ## Setup
 
@@ -17,7 +17,7 @@ Local LLM server: runs GGUF models with llama.cpp on the GPU and switches betwee
 2. Copy `.env.example` to `.env` and fill in the required block (domain, API key).
 3. Deploy the stack via Dockhand.
 4. The first request to a model downloads it from Hugging Face into the model cache (egress network), e.g. ~21 GB for `moe`. Later loads and restarts use the cache. To pre-download, start the model once from the UI or `curl` `/v1/chat/completions`.
-5. Open the domain: the UI asks for the API key (browser basic auth). API clients send `Authorization: Bearer <key>`; the model id is the config key or one of its aliases (endpoint `https://<domain>/v1/chat/completions`, same for SillyTavern & Co.).
+5. Open the domain: the UI asks for the API key (browser basic auth). API clients send `Authorization: Bearer <key>`; the model id is the config key or one of its aliases (endpoint `https://<domain>/v1/chat/completions`, same for SillyTavern & Co.; the `qwen-proxy` variant moves the API under `LLAMA_SWAP_API_PATH` — see [Reasoning proxy](#reasoning-proxy)).
 
 ## Models
 
@@ -65,4 +65,22 @@ The `qwen-proxy` variant puts an [OpenResty](https://github.com/openresty/openre
 - `enable_thinking: false` present → drops it (the conflict trigger), so the template falls back to its own default (`high`)
 - a valid effort level (`xhigh`/`high`/`low`/`off`) → passes through unchanged
 
-Everything else (`/health`, model loads, non-chat endpoints) goes through untouched. Deploy the variant file through Dockhand like any other stack; it needs no extra variables. The proxy talks to the app over a per-stack `internal` network (alias `app-internal`), because `npm-proxy` has inter-container communication off. The proxy needs the capabilities `CHOWN`, `SETUID` and `SETGID` — the hardened base drops all caps, and the nginx master needs them to drop privileges to `nobody`.
+Everything else (`/health`, model loads, non-chat endpoints) goes through untouched. The proxy talks to the app over a per-stack `internal` network (alias `app-internal`), because `npm-proxy` has inter-container communication off. The proxy needs the capabilities `CHOWN`, `SETUID` and `SETGID` — the hardened base drops all caps, and the nginx master needs them to drop privileges to `nobody`.
+
+### UI login and hidden API path
+
+The variant splits UI and API on the one domain:
+
+- **UI** (everything under `/`): behind Authentik forward auth (`npm.proxy.auth_request: "authentik"`), because the llama-swap UI has no login of its own. Requires the `authentik` variant of the npmplus stack.
+- **API**: **no** Authentik login — a custom NPMplus location (`npm.proxy.location.0.*`) exempts the API path, and the llama-swap API key protects it.
+
+`LLAMA_SWAP_API_PATH` (optional, default `v1`) controls where the API lives:
+
+| Value | API URL | Client base URL |
+|---|---|---|
+| `v1` (default) | `https://<domain>/v1/chat/completions` | `https://<domain>/v1` — unchanged for existing clients |
+| random, e.g. `openssl rand -hex 8` | `https://<domain>/<path>/v1/chat/completions` | `https://<domain>/<path>/v1` |
+
+**Recommendation: set a random path.** With the default `v1` the API sits on the standard, well-known path that every scanner on the internet probes first. A random prefix keeps the endpoint unknown to anyone who did not read the `.env`: probes on the plain `/v1` hit the Authentik login instead of the API, and blind guesses only ever see 404s and login redirects — scanning activity CrowdSec picks up on the proxy. The API key still protects the endpoint in both modes, so the random path adds a second, unguessable barrier on top.
+
+Uptime Kuma monitors `<LLAMA_SWAP_API_PATH>/health`, which is exempt from the login like the rest of the API path. The proxy strips the prefix again, so llama-swap only ever sees its normal `/v1/...` routes — with the default `v1` the standard routes pass through untouched.

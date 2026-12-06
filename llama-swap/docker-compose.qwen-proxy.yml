@@ -1,6 +1,6 @@
 # llama-swap + Qwen reasoning proxy – adds a per-request reasoning_effort=xhigh default in front of llama-swap
 # Upstream: https://github.com/mostlygeek/llama-swap · https://github.com/openresty/openresty
-# Requires: networks npm-proxy and egress (stack npmplus), llama-swap stack (same folder)
+# Requires: networks npm-proxy and egress (stack npmplus, variant authentik), llama-swap stack (same folder)
 # Updates: auto
 #
 # Why this variant exists: the Qwen4 chat template 500s when enable_thinking=false
@@ -10,6 +10,17 @@
 # break those requests. This proxy injects xhigh only when no effort is set, and
 # drops enable_thinking=false (the trigger) so the template falls back to high.
 # Net effect: reasoning_effort xhigh for chat, high for the internal no-think work.
+#
+# It also splits UI and API on the one domain: the UI (everything under /) is behind
+# Authentik forward auth, the API stays without Authentik – only the llama-swap
+# API key protects it. LLAMA_SWAP_API_PATH (optional, default "v1") controls where
+# the API lives: "v1" keeps the standard path (client base URL
+# https://<APP_DOMAIN>/v1, no client changes needed); a random value moves it under
+# a secret prefix (base URL https://<APP_DOMAIN>/<LLAMA_SWAP_API_PATH>/v1), which
+# is recommended – the endpoint stays unknown to everyone who did not read the .env,
+# probes on the plain /v1 hit the login page instead of the API, and CrowdSec picks
+# up the 404 scans. The proxy strips the prefix again, so llama-swap only ever sees
+# its normal /v1/... routes.
 x-required:
   - ${APP_DOMAIN:?}
   - ${LLAMA_SWAP_API_KEY:?}
@@ -64,15 +75,30 @@ services:
       npm.proxy.domains: ${APP_DOMAIN}
       npm.proxy.port: "80"
       npm.proxy.scheme: "http"
+      # Authentik forward auth: the llama-swap UI has no login of its own
+      npm.proxy.auth_request: "authentik"
+      # API location: no login (the API key inside llama-swap protects it). Default
+      # "v1" keeps the standard path; a random LLAMA_SWAP_API_PATH hides the API
+      # behind a secret prefix that scanners only ever see as 404s
+      npm.proxy.location.0.path: /${LLAMA_SWAP_API_PATH:-v1}
+      npm.proxy.location.0.auth_request: "none"
+      # SSE streams must not be buffered on the API location either – the host-level
+      # advanced config below may only land in the main location
+      npm.proxy.location.0.location_config: |
+        proxy_buffering off;
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+        client_max_body_size 0;
       # Streaming answers, long generations and large request bodies
       npm.proxy.advanced.config: |
         proxy_buffering off;
         proxy_read_timeout 3600s;
         proxy_send_timeout 3600s;
         client_max_body_size 0;
-      # Monitoring (AutoKuma), /health is proxied through to llama-swap
+      # Monitoring (AutoKuma): /health under the API path (exempt from the login
+      # like the rest of it) – the UI path would answer with the login redirect
       kuma.llama-swap.http.name: "llama-swap"
-      kuma.llama-swap.http.url: "https://${APP_DOMAIN}/health"
+      kuma.llama-swap.http.url: "https://${APP_DOMAIN}/${LLAMA_SWAP_API_PATH:-v1}/health"
       kuma.llama-swap.http.parent_name: "apps"
       # Dashboard (Homepage)
       homepage.group: "Apps"
@@ -139,6 +165,31 @@ configs:
               require("reasoning").apply()
           }
 
+          # the API path: NPMplus lets it through without Authentik (label
+          # npm.proxy.location.0.auth_request "none"), the API key inside llama-swap
+          # still protects it. The rewrite maps <path>/v1/... and <path>/health onto
+          # llama-swap's normal routes. With the default "v1" the standard routes
+          # pass through unchanged – the rewrite only fires for /v1/health and
+          # /v1/v1/..., so the plain API keeps working without any client change.
+          location /${LLAMA_SWAP_API_PATH:-v1}/ {
+              rewrite ^/${LLAMA_SWAP_API_PATH:-v1}/(v1/.*|health)$$ /$$1 break;
+              # app-internal is the alias of app in the stack internal network;
+              # the plain name would resolve into npm-proxy/egress, where ICC is off
+              proxy_pass http://app-internal:8080;
+              proxy_http_version 1.1;
+              proxy_set_header Host $$host;
+              proxy_set_header X-Real-IP $$remote_addr;
+              proxy_set_header X-Forwarded-For $$proxy_add_x_forwarded_for;
+              proxy_set_header X-Forwarded-Proto $$scheme;
+              # streaming (SSE) must not be buffered
+              proxy_buffering off;
+              proxy_read_timeout 3600s;
+              proxy_send_timeout 3600s;
+              client_max_body_size 0;
+          }
+
+          # everything else is the UI (and its own API calls from the browser),
+          # which NPMplus puts behind Authentik forward auth
           location / {
               # app-internal is the alias of app in the stack internal network;
               # the plain name would resolve into npm-proxy/egress, where ICC is off
@@ -170,8 +221,11 @@ configs:
       local valid = { xhigh = true, high = true, low = true, off = true }
 
       function _M.apply()
-          -- only touch chat-completion requests; everything else passes through
-          local uri = ngx.var.request_uri
+          -- only touch chat-completion requests; everything else passes through.
+          -- ngx.var.uri, not request_uri: the secret-path location rewrites the
+          -- URI before the access phase runs, so /<secret>/v1/... arrives here
+          -- already as /v1/...
+          local uri = ngx.var.uri
           if uri ~= "/v1/chat/completions" and uri ~= "/v1/completions" then
               return
           end

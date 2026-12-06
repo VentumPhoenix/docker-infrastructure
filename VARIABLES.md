@@ -195,6 +195,7 @@ Accounts an automation tool uses to log into an app. Pattern: `<APP>_SERVICE_USE
 | `NPM_AUTH_REQUEST_PROVIDERS` | – | `authentik` | Forward-auth providers of the central NPMplus, for remote syncs (`none` without Authentik) | remote-host |
 | `KUMA_REMOTE_DOCKER_HOSTS` | – | (empty) | Socket proxies of remote hosts for AutoKuma, each starting with `;`, e.g. `;tcp://100.64.0.2:2375` | uptime-kuma |
 | `LLAMA_SWAP_API_KEY` | ✅ | – | API key for the llama-swap UI and API (Bearer, `x-api-key` or Basic). Generate: `printf "sk-%s\n" "$(head -c 48 /dev/urandom \| base64)"` | llama-swap |
+| `LLAMA_SWAP_API_PATH` | – | `v1` | Public API path (no leading slash) of the `qwen-proxy` variant: `v1` keeps the standard API path (client base `https://<APP_DOMAIN>/v1`); a random value hides the API under a secret prefix (client base `https://<APP_DOMAIN>/<path>/v1`) – recommended, the endpoint then stays unknown to scanners and probes on the plain `/v1` hit the Authentik login | llama-swap |
 
 ## Infrastructure (`npmplus` and `remote-host`)
 
