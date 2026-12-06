@@ -1,0 +1,190 @@
+# PatchMon – Linux patch management: sees which updates your hosts need and runs them
+# Upstream: https://github.com/PatchMon/PatchMon
+# Requires: networks npm-proxy and egress (stack npmplus)
+# Updates: manual – app + database, updates run migrations
+#
+# Variant rdp: adds guacd for the in-browser RDP of Windows hosts. Replaces the
+# base file in Dockhand; everything else is identical to docker-compose.yml.
+x-required:
+  - ${APP_DOMAIN:?}
+  - ${DB_PASSWORD:?}
+  - ${REDIS_PASSWORD:?}
+  - ${PATCHMON_JWT_SECRET:?openssl rand -hex 64}
+  - ${PATCHMON_SESSION_SECRET:?openssl rand -hex 64}
+  - ${PATCHMON_AI_ENCRYPTION_KEY:?openssl rand -hex 64}
+
+x-base: &base
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+x-hardened: &hardened
+  <<: *base
+  cap_drop:
+    - ALL
+
+services:
+  app:
+    <<: *hardened
+    image: ghcr.io/patchmon/patchmon-server:latest
+    # The agent presence registry identifies the server by its host name, which
+    # Docker would otherwise derive from the container ID and change on every update
+    hostname: patchmon-server
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      TZ: ${TZ:-Europe/Berlin}
+      # Behind NPMplus: real client IP comes from X-Forwarded-For, drives rate
+      # limiting, login lockout and audit logging
+      TRUST_PROXY: "true"
+      # NPMplus reaches the app from within npm-proxy (172.30.0.0/24 by default)
+      TRUSTED_PROXY_RANGES: ${NPM_PROXY_NET_PREFIX:-172.30.0}.0/24
+      CORS_ORIGIN: "https://${APP_DOMAIN}"
+      # Web SSH terminal: pin host keys across container recreations
+      PATCHMON_SSH_KNOWN_HOSTS: /data/ssh/known_hosts
+      # RDP: guacd shares this container's network namespace, see the guacd service
+      GUACD_ADDRESS: "127.0.0.1:4822"
+      # Plain env vars: PatchMon has no *_FILE support (CONVENTIONS § 8 fallback)
+      # Database
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: patchmon
+      POSTGRES_DB: patchmon
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      DATABASE_URL: postgresql://patchmon:${DB_PASSWORD}@postgres:5432/patchmon
+      # Queue (Asynq)
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      REDIS_DB: "0"
+      # Session signing and encryption of stored AI credentials
+      JWT_SECRET: ${PATCHMON_JWT_SECRET}
+      SESSION_SECRET: ${PATCHMON_SESSION_SECRET}
+      AI_ENCRYPTION_KEY: ${PATCHMON_AI_ENCRYPTION_KEY}
+    volumes:
+      - app-data:/data
+    networks:
+      npm-proxy:
+      internal:
+      egress:   # agent binaries and update checks from GitHub, notification email
+        gw_priority: 1   # default route via egress, npm-proxy has no internet
+    healthcheck:   # same as the image's own healthcheck
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    pids_limit: 300
+    mem_limit: 1g
+    labels:
+      # Reverse proxy (npmplus-docker-sync)
+      npm.proxy.domains: ${APP_DOMAIN}
+      npm.proxy.port: "3000"
+      npm.proxy.scheme: "http"
+      # The UI streams live patch output and the SSH terminal over WebSockets
+      npm.proxy.advanced.config: |
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+      # Monitoring (AutoKuma)
+      kuma.patchmon.http.name: "PatchMon"
+      kuma.patchmon.http.url: "https://${APP_DOMAIN}/health"
+      kuma.patchmon.http.parent_name: "infrastructure"
+      # Dashboard (Homepage)
+      homepage.group: "Infrastructure"
+      homepage.name: "PatchMon"
+      homepage.icon: "patchmon"
+      homepage.href: "https://${APP_DOMAIN}"
+      homepage.description: "Patch management"
+
+  postgres:
+    # Image switches users on startup, so no *hardened
+    <<: *base
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: patchmon
+      POSTGRES_USER: patchmon
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets:
+      - db_password
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    pids_limit: 200
+    mem_limit: 512m
+
+  redis:
+    <<: *hardened
+    image: redis:8-alpine
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}"]
+    volumes:
+      - redis-data:/data
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli --no-auth-warning -a $${REDIS_PASSWORD} ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    cap_add:   # entrypoint fixes ownership of /data and drops to user redis
+      - CHOWN
+      - SETUID
+      - SETGID
+    pids_limit: 100
+    mem_limit: 256m
+
+  # RDP: in-browser RDP for Windows hosts. Shares the app's network namespace,
+  # because the app hands guacd a per-session port on 127.0.0.1 that guacd cannot
+  # reach from a network of its own. No depends_on in either direction: that would
+  # be a dependency cycle through the shared namespace, and the two do not need
+  # each other at start-up. The upstream image is pinned to an exact version.
+  guacd:
+    <<: *hardened
+    image: guacamole/guacd:1.6.0
+    network_mode: "service:app"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        /opt/guacamole/entrypoint.sh -b 127.0.0.1 & pid=$$!
+        trap 'kill $$pid; wait $$pid; exit 0' TERM INT
+        while kill -0 $$pid 2>/dev/null && ls /sys/class/net | grep -q '^eth'; do sleep 5 & wait $$!; done
+        kill $$pid 2>/dev/null; exit 1
+    # RDP: no healthcheck, the upstream image ships none, and a port probe cannot
+    # see the app's namespace from here
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+      - /home/guacd:size=16m,uid=1000,gid=1000
+    pids_limit: 50
+    mem_limit: 512m
+
+secrets:
+  db_password:
+    environment: DB_PASSWORD
+
+volumes:
+  app-data:
+  postgres-data:
+  redis-data:
+
+networks:
+  npm-proxy:
+    name: ${NPM_PROXY_NETWORK:-npm-proxy}
+    external: true
+  internal:
+    internal: true
+  egress:
+    name: ${EGRESS_NETWORK:-egress}
+    external: true

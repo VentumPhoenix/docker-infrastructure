@@ -13,6 +13,7 @@ The repository is public to back up and version the configuration, and as inspir
 | [netbird](netbird/) | Infrastructure | Self-hosted WireGuard mesh VPN | – |
 | [rdpgw](rdpgw/) | Infrastructure | Remote desktop gateway (RDP over HTTPS), login via Authentik | – |
 | [semaphore](semaphore/) | Infrastructure | Web UI for Ansible, Terraform/OpenTofu and scripts | – |
+| [patchmon](patchmon/) | Infrastructure | Linux patch management with agents on your hosts | `rdp` |
 | [remote-host](remote-host/) | Infrastructure | Connects another Docker host via NetBird: Dockhand (Hawser), Beszel agent, NPMplus sync with a gateway to its apps, socket proxy for Uptime Kuma and Homepage | – |
 | [authentik](authentik/) | Security | Single sign-on (OIDC) and forward auth | – |
 | [vaultwarden](vaultwarden/) | Security | Bitwarden-compatible password manager | – |

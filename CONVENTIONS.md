@@ -137,6 +137,7 @@ Standard features:
 | Reasoning proxy | `qwen-proxy` | `llama-swap` stack: OpenResty sidecar that defaults `reasoning_effort` per request |
 | Tika | `tika` | `paperless` stack: Office documents and emails via Tika + Gotenberg |
 | pretix | `pretix` | `website` stack: bookings, tickets and shop |
+| RDP | `rdp` | `patchmon` stack: in-browser RDP for Windows hosts via guacd |
 
 New features get a short, lowercase name and are added to this table.
 

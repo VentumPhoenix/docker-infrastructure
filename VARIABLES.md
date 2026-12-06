@@ -58,7 +58,8 @@ These must have the **same value in every stack**.
 
 | Variable | Req. | Default | Description | Used in |
 |---|---|---|---|---|
-| `DB_PASSWORD` | ✅ | – | Password of the stack's own database. Generate: `openssl rand -hex 32` | authentik, dockhand, nextcloud, paperless, mealie, tandoor, semaphore |
+| `DB_PASSWORD` | ✅ | – | Password of the stack's own database. Generate: `openssl rand -hex 32` | authentik, dockhand, nextcloud, paperless, mealie, tandoor, semaphore, patchmon |
+| `REDIS_PASSWORD` | ✅ | – | Password of the stack's own Redis. Generate: `openssl rand -hex 32` | patchmon |
 | `DB_ROOT_PASSWORD` | ✅ | – | Root password of the database, only for images that need one. Generate: `openssl rand -hex 32` | nextcloud |
 | `DIRECTUS_DB_PASSWORD` | ✅ | – | Database password of Directus (stacks with more than one database use `<APP>_DB_PASSWORD`) | website |
 | `PRETIX_DB_PASSWORD` | ◐ variant `pretix` | – | Database password of pretix | website |
@@ -196,6 +197,9 @@ Accounts an automation tool uses to log into an app. Pattern: `<APP>_SERVICE_USE
 | `KUMA_REMOTE_DOCKER_HOSTS` | – | (empty) | Socket proxies of remote hosts for AutoKuma, each starting with `;`, e.g. `;tcp://100.64.0.2:2375` | uptime-kuma |
 | `LLAMA_SWAP_API_KEY` | ✅ | – | API key for the llama-swap UI and API (Bearer, `x-api-key` or Basic). Generate: `printf "sk-%s\n" "$(head -c 48 /dev/urandom \| base64)"` | llama-swap |
 | `LLAMA_SWAP_API_PATH` | – | `v1` | Public API path (no leading slash) of the `qwen-proxy` variant: `v1` keeps the standard API path (client base `https://<APP_DOMAIN>/v1`); a random value hides the API under a secret prefix (client base `https://<APP_DOMAIN>/<path>/v1`) – recommended, the endpoint then stays unknown to scanners and probes on the plain `/v1` hit the Authentik login | llama-swap |
+| `PATCHMON_JWT_SECRET` | ✅ | – | Signs login tokens. Never change it after setup, every session is invalid then. Generate: `openssl rand -hex 64` | patchmon |
+| `PATCHMON_SESSION_SECRET` | ✅ | – | Encrypts sessions. Never change it after setup. Generate: `openssl rand -hex 64` | patchmon |
+| `PATCHMON_AI_ENCRYPTION_KEY` | ✅ | – | Encrypts stored AI provider credentials. Never change it after setup, they become unreadable. Generate: `openssl rand -hex 64` | patchmon |
 
 ## Infrastructure (`npmplus` and `remote-host`)
 
