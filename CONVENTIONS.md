@@ -134,6 +134,7 @@ Standard features:
 | CrowdSec | `crowdsec` | `npmplus` stack: log analysis + blocklist + WAF (CrowdSec container, init job) |
 | Authentik | `authentik` | `npmplus` stack: `AUTH_REQUEST_AUTHENTIK_UPSTREAM`, so NPMplus can do forward auth |
 | Agent | `agent` | `beszel` stack: monitoring agent for the local host |
+| Reasoning proxy | `qwen-proxy` | `llama-swap` stack: OpenResty sidecar that defaults `reasoning_effort` per request |
 | Tika | `tika` | `paperless` stack: Office documents and emails via Tika + Gotenberg |
 | pretix | `pretix` | `website` stack: bookings, tickets and shop |
 

@@ -1,4 +1,5 @@
 # llama-swap – local LLM server (llama.cpp) with GPU and on-the-fly model switching
+# Deployed on llm-server: RTX 3090 (24 GB VRAM), 24 GiB RAM, older NVIDIA driver
 # Upstream: https://github.com/mostlygeek/llama-swap
 # Requires: networks npm-proxy and egress (stack npmplus)
 # Updates: auto
@@ -23,18 +24,21 @@ x-hardened: &hardened
 services:
   app:
     <<: *hardened
-    image: ghcr.io/mostlygeek/llama-swap:unified-cuda13
+    # unified-cuda (CUDA 12) on purpose: works with the older driver on llm-server
+    image: ghcr.io/mostlygeek/llama-swap:unified-cuda
     environment:
       TZ: ${TZ:-Europe/Berlin}
       LLAMA_SWAP_LISTEN: 0.0.0.0:8080
       LLAMA_SWAP_WATCH_CONFIG: "false"   # the config is inlined, changes arrive with a redeploy
       LLAMA_SWAP_API_KEY: ${LLAMA_SWAP_API_KEY}   # read by the env macro in the config
+      LLAMA_CACHE: /cache   # the image's default is the named-volume path; this host mounts /srv/models/hf
     configs:
       - source: app-config
         target: /etc/llama-swap/config/config.yaml
     volumes:
       # Hugging Face cache: models download on first use and stay across updates
-      - app-cache:/root/.cache/huggingface
+      # (host path as deployed on llm-server, LLAMA_CACHE below points llama.cpp at it)
+      - /srv/models/hf:/cache
     networks:
       npm-proxy:
       egress:   # downloads model files from Hugging Face on first use
@@ -54,7 +58,8 @@ services:
       retries: 3
       start_period: 30s
     pids_limit: 512   # llama-server runs as a child process with its own thread pool
-    mem_limit: 48g    # llama-server shares this limit, CPU-offload models keep tens of GB in RAM
+    mem_limit: 22g    # the host has 24 GiB RAM; leaving headroom means Docker stops a runaway model instead of the host OOM killer firing
+    # The 11.5 GB Qwen4 engram table lives in llama-server's RAM (inside this limit)
     labels:
       # Reverse proxy (npmplus-docker-sync)
       npm.proxy.domains: ${APP_DOMAIN}
@@ -111,80 +116,6 @@ configs:
 
       models:
         # the key under models is the model id in API requests, the aliases work too
-        coder:
-          name: "Qwen3 Coder Next (UD-Q4_K_XL)"
-          cmd: |
-            $${base}
-            -hf unsloth/Qwen3-Coder-Next-GGUF:UD-Q4_K_XL
-            --ctx-size 65536
-            -ngl 99
-            # ~50 GB model, the experts that do not fit stay in RAM
-            --n-cpu-moe 32
-            --cache-type-k q8_0
-            --cache-type-v q8_0
-            --parallel 1
-            --cache-reuse 256
-            --temp 1.0
-            --top-p 0.95
-            --top-k 40
-          ttl: 3600
-          aliases:
-            - "qwen3-coder-next"
-
-        chat:
-          name: "Qwen3.6 35B A3B (UD-Q4_K_XL)"
-          cmd: |
-            $${base}
-            -hf unsloth/Qwen3.6-35B-A3B-GGUF:UD-Q4_K_XL
-            --ctx-size 32768
-            -ngl 99
-            --cache-type-k q8_0
-            --cache-type-v q8_0
-            --temp 0.7
-            --top-p 0.8
-            --top-k 20
-            --min-p 0.0
-            # against endless repetition in chat
-            --presence-penalty 1.0
-          ttl: 900
-          aliases:
-            - "qwen3.6-35b"
-
-        fast:
-          name: "Qwen3 8B (Q4_K_M)"
-          cmd: |
-            $${base}
-            -hf unsloth/Qwen3-8B-GGUF:Q4_K_M
-            --ctx-size 16384
-            -ngl 99
-          ttl: 600
-          aliases:
-            - "qwen3-8b"
-
-        reasoning:
-          name: "Qwen3.8 27B (UD-Q4_K_XL, thinking)"
-          cmd: |
-            $${base}
-            -hf unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_XL
-            --no-mmproj
-            --ctx-size 196608
-            -ngl 99
-            --cache-type-k q8_0
-            --cache-type-v q8_0
-            --parallel 1
-            --cache-reuse 256
-            --reasoning-format deepseek
-            --chat-template-kwargs '{"enable_thinking":true}'
-            --temp 0.6
-            --top-p 0.95
-            --top-k 20
-            --min-p 0.0
-            --presence-penalty 0.0
-          ttl: 3600
-          aliases:
-            - "qwen3.8-27b"
-            - "qwen3.8"
-
         moe:
           # flagship MoE: ~20.5 GB weights + ~2 GB KV in VRAM, the 11.5 GB engram
           # table stays in system RAM (-ot), MTP drafts speed up decoding
@@ -203,6 +134,13 @@ configs:
             --spec-type draft-mtp
             --spec-draft-n-max 2
             --reasoning-format deepseek
+            # No --reasoning-effort on purpose. The template default is `high`, and the
+            # Qwen4 template rejects the combination of enable_thinking=false with an
+            # explicit effort level (HTTP 500, "Conflicting thinking settings"). Clients
+            # such as Qwen Code send enable_thinking=false for internal work (context
+            # compression, summarization), so a server-side effort level breaks those
+            # requests. Pass reasoning_effort per request instead where you want it.
+            --reasoning-budget -1
             --no-reasoning-preserve
             --temp 1.0
             --top-p 0.95
@@ -213,6 +151,37 @@ configs:
           aliases:
             - "qwen4-35b"
             - "qwen4"
+
+        moe-xl:
+          # test build: higher-quality quant, ~4 GB of expert layers run from RAM
+          # (--n-cpu-moe) because 24.7 GB of weights do not fit the ~21 GB VRAM
+          # budget next to the KV cache; watch the speed drop vs moe before adopting
+          name: "Qwen4 35B A3B (UD-Q4_K_XL, test)"
+          cmd: |
+            $${base}
+            -hf unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_XL
+            --no-mmproj
+            -ot per_layer_token_embd=CPU
+            --n-cpu-moe 3
+            --ctx-size 196608
+            -ngl 99
+            -ub 512
+            --cache-type-k q8_0
+            --cache-type-v q8_0
+            --parallel 1
+            --spec-type draft-mtp
+            --spec-draft-n-max 2
+            --reasoning-format deepseek
+            --reasoning-budget -1
+            --no-reasoning-preserve
+            --temp 1.0
+            --top-p 0.95
+            --top-k 20
+            --min-p 0.0
+            --presence-penalty 0.0
+          ttl: 1800
+          aliases:
+            - "qwen4-xl"
 
         rp:
           # main roleplay model: Magistral base, good prose, no refusals
@@ -231,23 +200,6 @@ configs:
           aliases:
             - "magidonia-24b"
 
-        rp-fast:
-          # smaller and faster, 64k context for long chats
-          # SillyTavern: instruct template "Mistral V3-Tekken" (NOT V7!)
-          name: "Rocinante XL 16B (Q6_K)"
-          cmd: |
-            $${rp_base}
-            -hf bartowski/TheDrummer_Rocinante-XL-16B-v1-GGUF:Q6_K
-            --ctx-size 65536
-            -ngl 99
-            --cache-type-k q8_0
-            --cache-type-v q8_0
-            --cache-reuse 256
-            --parallel 1
-          ttl: 1800
-          aliases:
-            - "rocinante-xl-16b"
-
         translate:
           # translation endpoint for the card extension, uses /v1/chat/completions,
           # so it keeps --jinja; small enough to leave the 3090 mostly free
@@ -265,70 +217,6 @@ configs:
           ttl: 600
           aliases:
             - "cydonia-24b"
-
-        # Optional models, uncomment to enable:
-
-        # rp-cydonia:
-        #   name: "Cydonia 24B (Q5_K_M, roleplay)"
-        #   cmd: |
-        #     $${rp_base}
-        #     -hf bartowski/TheDrummer_Cydonia-24B-v4.3-GGUF:Q5_K_M
-        #     --ctx-size 32768
-        #     -ngl 99
-        #     --cache-type-k q8_0
-        #     --cache-type-v q8_0
-        #     --cache-reuse 256
-        #     --parallel 1
-        #   ttl: 1800
-        #   aliases:
-        #     - "cydonia-24b-rp"
-
-        # rp-artemis:
-        #   # Gemma 4 31B reasoning RP, Q4_K_M 19.5 GB, KV stays small thanks to SWA
-        #   name: "Artemis 31B (Q4_K_M, reasoning)"
-        #   cmd: |
-        #     $${base}
-        #     -hf bartowski/TheDrummer_Artemis-31B-v1.2-GGUF:Q4_K_M
-        #     --no-mmproj
-        #     --ctx-size 32768
-        #     -ngl 99
-        #     --cache-type-k q8_0
-        #     --cache-type-v q8_0
-        #     --parallel 1
-        #     --reasoning-format deepseek
-        #     --chat-template-kwargs '{"enable_thinking":true}'
-        #   ttl: 1800
-        #   aliases:
-        #     - "artemis-31b"
-
-        # moe-haertetest:
-        #   # Qwen3-235B-A22B (~86 GB GGUF): ~22.5 GB VRAM + ~28 GB RAM + NVMe paging
-        #   name: "Qwen3 235B A22B (UD-Q2_K_XL)"
-        #   cmd: |
-        #     $${base}
-        #     -hf unsloth/Qwen3-235B-A22B-GGUF:UD-Q2_K_XL
-        #     --no-mmproj
-        #     --ctx-size 131072
-        #     -ngl 99
-        #     --n-cpu-moe 89
-        #     --threads 12
-        #     --cache-type-k q8_0
-        #     --cache-type-v q8_0
-        #     --parallel 1
-        #     --cache-reuse 256
-        #     --reasoning-format deepseek
-        #     --chat-template-kwargs '{"enable_thinking":true}'
-        #     --temp 0.6
-        #     --top-p 0.95
-        #     --top-k 20
-        #     --min-p 0.0
-        #     --presence-penalty 0.0
-        #   ttl: 1800
-        #   aliases:
-        #     - "qwen3-235b"
-
-volumes:
-  app-cache:
 
 networks:
   npm-proxy:

@@ -1,0 +1,367 @@
+# llama-swap + Qwen reasoning proxy – adds a per-request reasoning_effort=xhigh default in front of llama-swap
+# Upstream: https://github.com/mostlygeek/llama-swap · https://github.com/openresty/openresty
+# Requires: networks npm-proxy and egress (stack npmplus), llama-swap stack (same folder)
+# Updates: auto
+#
+# Why this variant exists: the Qwen4 chat template 500s when enable_thinking=false
+# arrives together with an explicit reasoning_effort ("Conflicting thinking
+# settings"). Qwen Code sends enable_thinking=false for internal work (context
+# compression, summarization), so --reasoning-effort xhigh on llama-server would
+# break those requests. This proxy injects xhigh only when no effort is set, and
+# drops enable_thinking=false (the trigger) so the template falls back to high.
+# Net effect: reasoning_effort xhigh for chat, high for the internal no-think work.
+x-required:
+  - ${APP_DOMAIN:?}
+  - ${LLAMA_SWAP_API_KEY:?}
+
+x-base: &base
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+x-hardened: &hardened
+  <<: *base
+  cap_drop:
+    - ALL
+
+services:
+  proxy:
+    <<: *hardened
+    image: openresty/openresty:alpine
+    # The nginx master runs as root and drops to the nobody user, which needs
+    # chown/setuid/setgid for its temp directories – without them the master
+    # crashes on startup ("chown ... failed (1: Operation not permitted)")
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+    depends_on:
+      - app
+    environment:
+      TZ: ${TZ:-Europe/Berlin}
+    configs:
+      - source: proxy-conf
+        target: /etc/nginx/conf.d/default.conf
+      - source: proxy-lua
+        target: /usr/local/openresty/lualib/reasoning.lua
+    networks:
+      npm-proxy:   # NPMplus reaches the proxy here (public face)
+      internal:    # talks to app over the stack network, where ICC is allowed
+    healthcheck:
+      # the nginx master process is the liveness signal
+      test: ["CMD-SHELL", "kill -0 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    pids_limit: 128
+    mem_limit: 256m
+    labels:
+      # Reverse proxy (npmplus-docker-sync): this is the public face of the stack
+      npm.proxy.domains: ${APP_DOMAIN}
+      npm.proxy.port: "80"
+      npm.proxy.scheme: "http"
+      # Streaming answers, long generations and large request bodies
+      npm.proxy.advanced.config: |
+        proxy_buffering off;
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+        client_max_body_size 0;
+      # Monitoring (AutoKuma), /health is proxied through to llama-swap
+      kuma.llama-swap.http.name: "llama-swap"
+      kuma.llama-swap.http.url: "https://${APP_DOMAIN}/health"
+      kuma.llama-swap.http.parent_name: "apps"
+      # Dashboard (Homepage)
+      homepage.group: "Apps"
+      homepage.name: "llama-swap"
+      homepage.icon: "ollama"
+      homepage.href: "https://${APP_DOMAIN}"
+      homepage.description: "Local LLM server"
+
+  app:
+    <<: *hardened
+    # unified-cuda (CUDA 12) on purpose: works with the older driver on llm-server
+    image: ghcr.io/mostlygeek/llama-swap:unified-cuda
+    environment:
+      TZ: ${TZ:-Europe/Berlin}
+      LLAMA_SWAP_LISTEN: 0.0.0.0:8080
+      LLAMA_SWAP_WATCH_CONFIG: "false"   # the config is inlined, changes arrive with a redeploy
+      LLAMA_SWAP_API_KEY: ${LLAMA_SWAP_API_KEY}   # read by the env macro in the config
+      LLAMA_CACHE: /cache   # the image's default is the named-volume path; this host mounts /srv/models/hf
+    configs:
+      - source: app-config
+        target: /etc/llama-swap/config/config.yaml
+    volumes:
+      # Hugging Face cache: models download on first use and stay across updates
+      # (host path as deployed on llm-server, LLAMA_CACHE below points llama.cpp at it)
+      - /srv/models/hf:/cache
+    networks:
+      npm-proxy:
+      internal:
+        aliases:
+          - app-internal   # proxy addresses app by this name in the stack network (CONVENTIONS § 4)
+      egress:   # downloads model files from Hugging Face on first use
+        gw_priority: 1   # default route via egress, npm-proxy has no internet
+    # GPU reservation, needs the NVIDIA driver and Container Toolkit on the host
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1   # the RTX 3090
+              capabilities: ["gpu"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8080/health"]   # the image ships curl, not wget
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    pids_limit: 512   # llama-server runs as a child process with its own thread pool
+    mem_limit: 22g    # the host has 24 GiB RAM; leaving headroom means Docker stops a runaway model instead of the host OOM killer firing
+    # The 11.5 GB Qwen4 engram table lives in llama-server's RAM (inside this limit)
+
+configs:
+  proxy-conf:
+    content: |
+      # Proxy in front of llama-swap: inject the xhigh reasoning default per request.
+      # The lua hook rewrites the chat-completion JSON body before it is forwarded.
+      # Runs in the default http context (main nginx.conf includes conf.d/*.conf
+      # inside http), so no extra http {} block here.
+      server {
+          listen 80;
+
+          # rewrite the chat-completion request body (SSE responses stream through
+          # untouched – only the request JSON is rewritten, the reply is not parsed)
+          access_by_lua_block {
+              require("reasoning").apply()
+          }
+
+          location / {
+              # app-internal is the alias of app in the stack internal network;
+              # the plain name would resolve into npm-proxy/egress, where ICC is off
+              proxy_pass http://app-internal:8080;
+              proxy_http_version 1.1;
+              proxy_set_header Host $$host;
+              proxy_set_header X-Real-IP $$remote_addr;
+              proxy_set_header X-Forwarded-For $$proxy_add_x_forwarded_for;
+              proxy_set_header X-Forwarded-Proto $$scheme;
+              # streaming (SSE) must not be buffered
+              proxy_buffering off;
+              proxy_read_timeout 3600s;
+              proxy_send_timeout 3600s;
+              client_max_body_size 0;
+          }
+      }
+
+  proxy-lua:
+    content: |
+      -- Default the Qwen4 reasoning effort to xhigh, without breaking clients that
+      -- disable thinking. The Qwen4 chat template 500s when enable_thinking=false
+      -- arrives together with an explicit reasoning_effort, so:
+      --   * no reasoning_effort in the request  -> inject "xhigh"
+      --   * enable_thinking=false present       -> drop it (the conflict trigger);
+      --     the template then uses its own default (high)
+      -- Anything else (a valid effort set, or no enable_thinking) passes through.
+      local _M = {}
+
+      local valid = { xhigh = true, high = true, low = true, off = true }
+
+      function _M.apply()
+          -- only touch chat-completion requests; everything else passes through
+          local uri = ngx.var.request_uri
+          if uri ~= "/v1/chat/completions" and uri ~= "/v1/completions" then
+              return
+          end
+
+          ngx.req.read_body()
+          local body = ngx.req.get_body_data()
+          if not body or body == "" then
+              return
+          end
+
+          -- cheap substring check before paying for JSON decoding
+          if not string.find(body, '"reasoning_effort"', 1, true)
+              and not string.find(body, '"chat_template_kwargs"', 1, true) then
+              return
+          end
+
+          local cjson = require("cjson")
+          local dec_ok, obj = pcall(cjson.decode, body)
+          if not dec_ok or type(obj) ~= "table" then
+              return
+          end
+
+          local changed = false
+
+          -- 1) default the effort when the client did not set one
+          if obj.reasoning_effort == nil then
+              obj.reasoning_effort = "xhigh"
+              changed = true
+          else
+              local effort = string.lower(tostring(obj.reasoning_effort))
+              obj.reasoning_effort = effort
+              if not valid[effort] then
+                  -- unknown level: let the template reject it with its own error
+                  return
+              end
+          end
+
+          -- 2) remove the conflict trigger so the template falls back to high
+          local kw = obj.chat_template_kwargs
+          if type(kw) == "table" and kw.enable_thinking == false then
+              kw.enable_thinking = nil
+              changed = true
+          end
+
+          if not changed then
+              return
+          end
+
+          local new_body = cjson.encode(obj)
+          ngx.req.set_header("Content-Length", #new_body)
+          ngx.req.set_body_data(new_body)
+      end
+
+      return _M
+
+  app-config:
+    content: |
+      # llama-swap config, inlined in docker-compose.yml – changes arrive with a redeploy
+      # option reference: https://github.com/mostlygeek/llama-swap/blob/main/config-schema.json
+      healthCheckTimeout: 1800   # large models with CPU or NVMe offload take a while to load
+      globalTTL: 1800            # unload idle models after 30 minutes, per-model ttl overrides
+      logLevel: info
+
+      # every request (UI and API) must present this key, add a second key to rotate
+      apiKeys:
+        - "$${env.LLAMA_SWAP_API_KEY}"
+
+      macros:
+        # shared llama-server flags, $${PORT} is assigned by llama-swap per model
+        base: >
+          llama-server
+          --port $${PORT}
+          --no-webui
+          --flash-attn on
+          --threads 4
+          --jinja
+
+        # roleplay: no --jinja on purpose – SillyTavern builds the prompt itself in
+        # text completion mode, llama.cpp must not apply a chat template
+        rp_base: >
+          llama-server
+          --port $${PORT}
+          --no-webui
+          --flash-attn on
+          --threads 4
+
+      models:
+        # the key under models is the model id in API requests, the aliases work too
+        moe:
+          # flagship MoE: ~20.5 GB weights + ~2 GB KV in VRAM, the 11.5 GB engram
+          # table stays in system RAM (-ot), MTP drafts speed up decoding
+          name: "Qwen4 35B A3B (UD-IQ4_XS)"
+          cmd: |
+            $${base}
+            -hf unsloth/Qwen4-35B-A3B-GGUF:UD-IQ4_XS
+            --no-mmproj
+            -ot per_layer_token_embd=CPU
+            --ctx-size 196608
+            -ngl 99
+            -ub 512
+            --cache-type-k q8_0
+            --cache-type-v q8_0
+            --parallel 1
+            --spec-type draft-mtp
+            --spec-draft-n-max 2
+            --reasoning-format deepseek
+            --reasoning-budget -1
+            --no-reasoning-preserve
+            --temp 1.0
+            --top-p 0.95
+            --top-k 20
+            --min-p 0.0
+            --presence-penalty 0.0
+          ttl: 1800
+          aliases:
+            - "qwen4-35b"
+            - "qwen4"
+
+        moe-xl:
+          # test build: higher-quality quant, ~4 GB of expert layers run from RAM
+          # (--n-cpu-moe) because 24.7 GB of weights do not fit the ~21 GB VRAM
+          # budget next to the KV cache; watch the speed drop vs moe before adopting
+          name: "Qwen4 35B A3B (UD-Q4_K_XL, test)"
+          cmd: |
+            $${base}
+            -hf unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_XL
+            --no-mmproj
+            -ot per_layer_token_embd=CPU
+            --n-cpu-moe 3
+            --ctx-size 196608
+            -ngl 99
+            -ub 512
+            --cache-type-k q8_0
+            --cache-type-v q8_0
+            --parallel 1
+            --spec-type draft-mtp
+            --spec-draft-n-max 2
+            --reasoning-format deepseek
+            --reasoning-budget -1
+            --no-reasoning-preserve
+            --temp 1.0
+            --top-p 0.95
+            --top-k 20
+            --min-p 0.0
+            --presence-penalty 0.0
+          ttl: 1800
+          aliases:
+            - "qwen4-xl"
+
+        rp:
+          # main roleplay model: Magistral base, good prose, no refusals
+          # Q5_K_M ~16.8 GB + q8 KV at 32k ~2.7 GB + buffer ~1 GB = ~20.5 GB
+          name: "Magidonia 24B (Q5_K_M)"
+          cmd: |
+            $${rp_base}
+            -hf bartowski/TheDrummer_Magidonia-24B-v4.3-GGUF:Q5_K_M
+            --ctx-size 32768
+            -ngl 99
+            --cache-type-k q8_0
+            --cache-type-v q8_0
+            --cache-reuse 256
+            --parallel 1
+          ttl: 1800
+          aliases:
+            - "magidonia-24b"
+
+        translate:
+          # translation endpoint for the card extension, uses /v1/chat/completions,
+          # so it keeps --jinja; small enough to leave the 3090 mostly free
+          name: "Cydonia 24B (Q4_K_M)"
+          cmd: |
+            $${base}
+            -hf bartowski/TheDrummer_Cydonia-24B-v4.3-GGUF:Q4_K_M
+            --ctx-size 16384
+            -ngl 99
+            --cache-type-k q8_0
+            --cache-type-v q8_0
+            --temp 0.3
+            --top-p 0.9
+            --reasoning-format none
+          ttl: 600
+          aliases:
+            - "cydonia-24b"
+
+networks:
+  npm-proxy:
+    name: ${NPM_PROXY_NETWORK:-npm-proxy}
+    external: true
+  internal:
+    internal: true   # stack network: proxy ↔ app, ICC allowed, no internet
+  egress:
+    name: ${EGRESS_NETWORK:-egress}
+    external: true

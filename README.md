@@ -26,7 +26,7 @@ The repository is public to back up and version the configuration, and as inspir
 | [nextcloud](nextcloud/) | Apps | Files, office (Collabora), whiteboard, virus scan, SFTP | – |
 | [paperless](paperless/) | Apps | Document management with OCR and full-text search | `tika` |
 | [sillytavern](sillytavern/) | Apps | LLM chat frontend, API requests through a VPN | – |
-| [llama-swap](llama-swap/) | Apps | Local LLM server (llama.cpp) with GPU, models switch on demand | – |
+| [llama-swap](llama-swap/) | Apps | Local LLM server (llama.cpp) with GPU, models switch on demand | `qwen-proxy` |
 | [hastebin](hastebin/) | Apps | Pastebin for code snippets | – |
 | [mealie](mealie/) | Apps | Recipe manager with meal planner and shopping lists | – |
 | [tandoor](tandoor/) | Apps | Recipe manager with meal planning and nutrition data | – |
