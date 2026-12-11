@@ -125,12 +125,12 @@ services:
       # (host path as deployed on llm-server, LLAMA_CACHE below points llama.cpp at it)
       - /srv/models/hf:/cache
     networks:
-      npm-proxy:
+      # not in npm-proxy: NPMplus only talks to the proxy, which reaches app via internal
       internal:
         aliases:
           - app-internal   # proxy addresses app by this name in the stack network (CONVENTIONS § 4)
       egress:   # downloads model files from Hugging Face on first use
-        gw_priority: 1   # default route via egress, npm-proxy has no internet
+        gw_priority: 1   # default route via egress
     # GPU reservation, needs the NVIDIA driver and Container Toolkit on the host
     deploy:
       resources:
@@ -158,6 +158,9 @@ configs:
       # inside http), so no extra http {} block here.
       server {
           listen 80;
+          # keep typical agent requests (long contexts) in memory; larger bodies
+          # land in a temp file, which reasoning.lua reads as well
+          client_body_buffer_size 16m;
 
           # rewrite the chat-completion request body (SSE responses stream through
           # untouched – only the request JSON is rewritten, the reply is not parsed)
@@ -220,6 +223,11 @@ configs:
 
       local valid = { xhigh = true, high = true, low = true, off = true }
 
+      -- own cjson instance; keep empty arrays as [] (plain cjson turns
+      -- "tools": [] into "tools": {}, which llama.cpp rejects)
+      local cjson = require("cjson.safe").new()
+      cjson.decode_array_with_array_mt(true)
+
       function _M.apply()
           -- only touch chat-completion requests; everything else passes through.
           -- ngx.var.uri, not request_uri: the secret-path location rewrites the
@@ -232,19 +240,23 @@ configs:
 
           ngx.req.read_body()
           local body = ngx.req.get_body_data()
+          if not body then
+              -- bodies above client_body_buffer_size are in a temp file
+              local path = ngx.req.get_body_file()
+              local fh = path and io.open(path, "rb")
+              if fh then
+                  body = fh:read("*a")
+                  fh:close()
+              end
+          end
           if not body or body == "" then
               return
           end
 
-          -- cheap substring check before paying for JSON decoding
-          if not string.find(body, '"reasoning_effort"', 1, true)
-              and not string.find(body, '"chat_template_kwargs"', 1, true) then
-              return
-          end
-
-          local cjson = require("cjson")
-          local dec_ok, obj = pcall(cjson.decode, body)
-          if not dec_ok or type(obj) ~= "table" then
+          -- every chat request is decoded: the xhigh default is needed exactly
+          -- when the body does not mention reasoning_effort at all
+          local obj = cjson.decode(body)
+          if type(obj) ~= "table" then
               return
           end
 
