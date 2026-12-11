@@ -136,6 +136,7 @@ Standard features:
 | Agent | `agent` | `beszel` stack: monitoring agent for the local host |
 | Reasoning proxy | `qwen-proxy` | `llama-swap` stack: OpenResty sidecar that defaults `reasoning_effort` per request |
 | Tika | `tika` | `paperless` stack: Office documents and emails via Tika + Gotenberg |
+| AI OCR | `ai-ocr` | `paperless` stack: paperless-gpt re-reads scanned pages with a vision model (e.g. llama-swap) |
 | pretix | `pretix` | `website` stack: bookings, tickets and shop |
 | RDP | `rdp` | `patchmon` stack: in-browser RDP for Windows hosts via guacd |
 | OIDC login | `oidc` | `gotify` stack: login via Authentik (OIDC), with `egress` for the token exchange and the client secret as a file |

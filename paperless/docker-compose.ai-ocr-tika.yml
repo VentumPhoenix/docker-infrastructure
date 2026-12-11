@@ -1,0 +1,313 @@
+# Paperless-ngx – document management: scan, OCR, tag and full-text search all your paper documents (variant: AI OCR with paperless-gpt, Tika + Gotenberg for Office documents and emails)
+# Upstream: https://github.com/paperless-ngx/paperless-ngx, https://github.com/icereed/paperless-gpt
+# Requires: networks npm-proxy and egress (stack npmplus, variant authentik), stack llama-swap or another OpenAI-compatible endpoint
+# Updates: manual – updates run database migrations
+
+x-required:
+  - ${APP_DOMAIN:?}
+  - ${DB_PASSWORD:?}
+  - ${PAPERLESS_SECRET_KEY:?openssl rand -hex 32}
+  # AI OCR:
+  - ${PAPERLESS_GPT_DOMAIN:?}
+  - ${PAPERLESS_GPT_TOKEN:?API token of a Paperless user, see README}
+  - ${PAPERLESS_AI_ENDPOINT:?}
+  - ${PAPERLESS_AI_API_KEY:?}
+
+x-base: &base
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+x-hardened: &hardened
+  <<: *base
+  cap_drop:
+    - ALL
+
+services:
+  app:
+    # Starts as root and drops to user paperless (s6-overlay), so no *hardened
+    <<: *base
+    image: ghcr.io/paperless-ngx/paperless-ngx:latest
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      # Tika:
+      gotenberg:
+        condition: service_healthy
+      tika:
+        condition: service_healthy
+    environment:
+      PAPERLESS_URL: "https://${APP_DOMAIN}"
+      # AI OCR: paperless-gpt calls the API inside the stack; APP_DOMAIN stays allowed through PAPERLESS_URL
+      PAPERLESS_ALLOWED_HOSTS: app-internal
+      PAPERLESS_TIME_ZONE: ${TZ:-Europe/Berlin}
+      PAPERLESS_SECRET_KEY_FILE: /run/secrets/secret_key
+      # Files belong to this user on the host side
+      USERMAP_UID: ${PUID:-1000}
+      USERMAP_GID: ${PGID:-1000}
+      # OCR (German and English are included in the image)
+      PAPERLESS_OCR_LANGUAGE: ${PAPERLESS_OCR_LANGUAGE:-deu+eng}
+      # Database
+      PAPERLESS_DBENGINE: postgresql
+      PAPERLESS_DBHOST: postgres
+      PAPERLESS_DBNAME: paperless
+      PAPERLESS_DBUSER: paperless
+      PAPERLESS_DBPASS_FILE: /run/secrets/db_password
+      # Task queue
+      PAPERLESS_REDIS: redis://redis:6379
+      # Tika: text extraction and PDF conversion for Office documents and emails
+      PAPERLESS_TIKA_ENABLED: "1"
+      PAPERLESS_TIKA_ENDPOINT: http://tika:9998
+      PAPERLESS_TIKA_GOTENBERG_ENDPOINT: http://gotenberg:3000
+      # Optional: AI suggestions (title, tags, correspondent …) and chat with your documents,
+      # e.g. with the llama-swap stack via its public domain (see README). Off by default.
+      # Optional secret, so a plain env var (CONVENTIONS § 8)
+      PAPERLESS_AI_ENABLED: ${PAPERLESS_AI_ENABLED:-false}
+      PAPERLESS_AI_LLM_BACKEND: openai-like
+      PAPERLESS_AI_LLM_ENDPOINT: ${PAPERLESS_AI_ENDPOINT:-}
+      PAPERLESS_AI_LLM_API_KEY: ${PAPERLESS_AI_API_KEY:-}
+      PAPERLESS_AI_LLM_MODEL: ${PAPERLESS_AI_MODEL:-small}
+      # Sent with every request: with moe (Qwen4) behind the qwen-proxy of llama-swap,
+      # which would default to xhigh. small ignores it, its thinking is off
+      PAPERLESS_AI_LLM_EXTRA_PARAMS: '{"reasoning_effort": "${PAPERLESS_AI_REASONING:-off}"}'
+      # Embeddings for the chat: a multilingual model at the same endpoint (llama-swap: embed)
+      PAPERLESS_AI_LLM_EMBEDDING_BACKEND: openai-like
+      PAPERLESS_AI_LLM_EMBEDDING_MODEL: ${PAPERLESS_AI_EMBEDDING_MODEL:-embed}
+    secrets:
+      - secret_key
+      - db_password
+    volumes:
+      - app-data:/usr/src/paperless/data
+      - app-media:/usr/src/paperless/media
+      - app-export:/usr/src/paperless/export
+      # Named volume by default. Set PAPERLESS_CONSUME_DIR to a host path for a scanner share.
+      - ${PAPERLESS_CONSUME_DIR:-app-consume}:/usr/src/paperless/consume
+    networks:
+      npm-proxy:
+      internal:
+        aliases: [app-internal]   # AI OCR: paperless-gpt addresses it by this name, see CONVENTIONS § 4
+      egress:   # mail accounts (IMAP), the AI endpoint via its public domain
+        gw_priority: 1   # default route via egress, npm-proxy has no internet
+    healthcheck:   # same as the image's own healthcheck
+      test: ["CMD", "curl", "-fs", "-S", "-L", "--max-time", "2", "http://127.0.0.1:8000"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    pids_limit: 500
+    mem_limit: 3g   # OCR of large scans, plus the AI libraries when AI is on
+    labels:
+      # Reverse proxy (npmplus-docker-sync)
+      npm.proxy.domains: ${APP_DOMAIN}
+      npm.proxy.port: "8000"
+      npm.proxy.scheme: "http"
+      # Large uploads (scanned PDFs)
+      npm.proxy.advanced.config: |
+        client_max_body_size 0;
+      # Monitoring (AutoKuma)
+      kuma.paperless.http.name: "Paperless"
+      kuma.paperless.http.url: "https://${APP_DOMAIN}"
+      kuma.paperless.http.parent_name: "apps"
+      # Dashboard (Homepage)
+      homepage.group: "Apps"
+      homepage.name: "Paperless"
+      homepage.icon: "paperless-ngx"
+      homepage.href: "https://${APP_DOMAIN}"
+      homepage.description: "Documents"
+
+  postgres:
+    # Image switches users on startup, so no *hardened
+    <<: *base
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: paperless
+      POSTGRES_USER: paperless
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets:
+      - db_password
+    volumes:
+      - postgres-data:/var/lib/postgresql   # Postgres 18 layout (data in a version subfolder)
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    pids_limit: 200
+    mem_limit: 512m
+
+  redis:
+    <<: *hardened
+    image: redis:8-alpine
+    volumes:
+      - redis-data:/data
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    cap_add:   # entrypoint fixes ownership of /data and drops to user redis
+      - CHOWN
+      - SETUID
+      - SETGID
+    pids_limit: 100
+    mem_limit: 256m
+
+  # Tika: converts Office documents and emails to PDF.
+  # No internet: JavaScript off and only local files allowed.
+  gotenberg:
+    <<: *hardened
+    image: gotenberg/gotenberg:8
+    command:
+      - "gotenberg"
+      - "--chromium-disable-javascript=true"
+      - "--chromium-allow-list=^file:///tmp/.*"
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "-o", "/dev/null", "http://127.0.0.1:3000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    pids_limit: 500
+    mem_limit: 1g
+
+  # Tika: extracts text and metadata from Office documents
+  tika:
+    <<: *hardened
+    image: apache/tika:latest
+    networks:
+      - internal
+    healthcheck:   # only Java in the image -> bash /dev/tcp against the REST endpoint
+      test: ["CMD", "bash", "-c", 'exec 3<>/dev/tcp/127.0.0.1/9998 && printf "GET /tika HTTP/1.0\r\n\r\n" >&3 && grep -q " 200 " <&3']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    pids_limit: 200
+    mem_limit: 1g
+
+  # AI OCR: paperless-gpt re-reads scanned pages with a vision model (e.g. ocr in llama-swap)
+  # and replaces Tesseract's text. No login of its own, so Authentik sits in front of it.
+  paperless-gpt:
+    <<: *hardened
+    image: ghcr.io/icereed/paperless-gpt:v0.31.0   # exact version: young project (0.x) that changes a lot
+    # Secrets as files (CONVENTIONS § 8): the app only reads plain env vars,
+    # so this reads them from /run/secrets and then hands over to the image's entrypoint
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        export PAPERLESS_API_TOKEN="$$(cat /run/secrets/paperless_gpt_token)"
+        export OPENAI_API_KEY="$$(cat /run/secrets/ai_api_key)"
+        exec /app/entrypoint.sh
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      TZ: ${TZ:-Europe/Berlin}
+      # Paperless inside the stack, token: secret, see entrypoint
+      PAPERLESS_BASE_URL: http://app-internal:8000
+      PAPERLESS_PUBLIC_URL: "https://${APP_DOMAIN}"   # links in the UI
+      # OCR: every page as an image to the vision model
+      OCR_PROVIDER: llm
+      VISION_LLM_PROVIDER: openai
+      VISION_LLM_MODEL: ${PAPERLESS_AI_OCR_MODEL:-ocr}
+      OCR_PROCESS_MODE: image
+      OCR_LIMIT_PAGES: "0"            # all pages; with a limit the text of the later pages would be lost
+      OCR_SKIP_DIGITAL_PAGES: "true"  # pages with a clean text layer keep it, only scans go to the model
+      IMAGE_MAX_RENDER_DPI: "300"     # the model scales pages down anyway, 600 (default) only costs memory
+      # Text model for the optional title/tag suggestions of paperless-gpt (manual tags, see README)
+      LLM_PROVIDER: openai
+      LLM_MODEL: ${PAPERLESS_AI_MODEL:-small}
+      LLM_LANGUAGE: ${PAPERLESS_AI_LANGUAGE:-German}
+      # Both models at the same endpoint as the AI of app, API key: secret, see entrypoint
+      OPENAI_BASE_URL: ${PAPERLESS_AI_ENDPOINT}
+    secrets:
+      - paperless_gpt_token
+      - ai_api_key
+    volumes:
+      - paperless-gpt-prompts:/app/prompts
+      - paperless-gpt-config:/app/config
+      - paperless-gpt-db:/app/db
+    networks:
+      npm-proxy:
+      internal:
+      egress:   # the AI endpoint via its public domain
+        gw_priority: 1   # default route via egress, npm-proxy has no internet
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/api/version"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    cap_add:   # the entrypoint runs as root: creates the user, fixes ownership of /app, then drops to it
+      - CHOWN    # chown -R of /app and the volumes
+      - SETUID   # su-exec to uid 10001
+      - SETGID
+    pids_limit: 200
+    mem_limit: 1g   # renders PDF pages to images in memory
+    labels:
+      # Reverse proxy (npmplus-docker-sync)
+      npm.proxy.domains: ${PAPERLESS_GPT_DOMAIN}
+      npm.proxy.port: "8080"
+      npm.proxy.scheme: "http"
+      # Authentik forward auth: paperless-gpt has no login, and its UI edits documents
+      npm.proxy.auth_request: "authentik"
+      # Monitoring (AutoKuma)
+      kuma.paperless-gpt.http.name: "paperless-gpt"
+      kuma.paperless-gpt.http.url: "https://${PAPERLESS_GPT_DOMAIN}"
+      kuma.paperless-gpt.http.parent_name: "apps"
+      # Dashboard (Homepage)
+      homepage.group: "Apps"
+      homepage.name: "paperless-gpt"
+      homepage.icon: "paperless-gpt"
+      homepage.href: "https://${PAPERLESS_GPT_DOMAIN}"
+      homepage.description: "AI OCR for Paperless"
+
+secrets:
+  secret_key:
+    environment: PAPERLESS_SECRET_KEY
+  db_password:
+    environment: DB_PASSWORD
+  # AI OCR:
+  paperless_gpt_token:
+    environment: PAPERLESS_GPT_TOKEN
+  ai_api_key:
+    environment: PAPERLESS_AI_API_KEY
+
+volumes:
+  app-data:
+  app-media:
+  app-export:
+  app-consume:
+  postgres-data:
+  redis-data:
+  # AI OCR:
+  paperless-gpt-prompts:
+  paperless-gpt-config:
+  paperless-gpt-db:
+
+networks:
+  npm-proxy:
+    name: ${NPM_PROXY_NETWORK:-npm-proxy}
+    external: true
+  internal:
+    internal: true
+    ipam:
+      config:
+        - subnet: 0.0.0.0/${INTERNAL_NET_SIZE:-28}   # size only, Docker picks a free block (CONVENTIONS § 10)
+  egress:
+    name: ${EGRESS_NETWORK:-egress}
+    external: true

@@ -30,6 +30,7 @@ Public domains of further services in a stack. Pattern: `<SERVICE>_DOMAIN`, with
 | `WHITEBOARD_DOMAIN` | ✅ | – | Domain of the Nextcloud Whiteboard server | nextcloud |
 | `DIRECTUS_DOMAIN` | ✅ | – | Domain of the Directus CMS | website |
 | `PRETIX_DOMAIN` | ◐ variant `pretix` | – | Domain of the booking system and shop | website |
+| `PAPERLESS_GPT_DOMAIN` | ◐ variant `ai-ocr` | – | Domain of the paperless-gpt UI | paperless |
 
 ## Shared networks
 
@@ -161,6 +162,15 @@ Accounts an automation tool uses to log into an app. Pattern: `<APP>_SERVICE_USE
 | `PAPERLESS_SECRET_KEY` | ✅ | – | Key for signing sessions and tokens. Generate: `openssl rand -hex 32` | paperless |
 | `PAPERLESS_OCR_LANGUAGE` | – | `deu+eng` | OCR languages, joined with `+` | paperless |
 | `PAPERLESS_CONSUME_DIR` | – | `app-consume` (volume) | Folder for new documents. A host path (e.g. scanner share) replaces the volume | paperless |
+| `PAPERLESS_AI_ENABLED` | – | `false` | AI suggestions and chat with your documents | paperless |
+| `PAPERLESS_AI_ENDPOINT` | ◐ variant `ai-ocr` or AI enabled | – | Base URL of an OpenAI-compatible API including `/v1`, e.g. llama-swap | paperless |
+| `PAPERLESS_AI_API_KEY` | ◐ variant `ai-ocr` or AI enabled | – | API key of that endpoint (for llama-swap: `LLAMA_SWAP_API_KEY`) | paperless |
+| `PAPERLESS_AI_MODEL` | – | `small` | Text model id at the endpoint, also for paperless-gpt | paperless |
+| `PAPERLESS_AI_EMBEDDING_MODEL` | – | `embed` | Embedding model id at the endpoint, for the chat | paperless |
+| `PAPERLESS_AI_OCR_MODEL` | – | `ocr` | Vision model id at the endpoint, for the OCR of variant `ai-ocr` | paperless |
+| `PAPERLESS_AI_REASONING` | – | `off` | `reasoning_effort` sent with every AI request, only matters for `moe` (Qwen4: `off`, `low`, `high`, `xhigh`) | paperless |
+| `PAPERLESS_AI_LANGUAGE` | – | `German` | Language of your documents, used in the suggestion prompts of paperless-gpt (variant `ai-ocr`) | paperless |
+| `PAPERLESS_GPT_TOKEN` | ◐ variant `ai-ocr` | – | API token of the Paperless user that paperless-gpt works as (reaches the container as a file) | paperless |
 | `VAULTWARDEN_SIGNUPS_ALLOWED` | – | `true` | Allow anyone who can reach the domain to create an account | vaultwarden |
 | `VAULTWARDEN_SIGNUPS_DOMAINS` | – | (empty = all) | Only these email domains may register, comma-separated | vaultwarden |
 | `VAULTWARDEN_SIGNUPS_VERIFY` | – | `false` | Email address must be confirmed before the first login (needs `EMAIL_*`) | vaultwarden |

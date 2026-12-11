@@ -48,6 +48,20 @@ services:
       PAPERLESS_DBPASS_FILE: /run/secrets/db_password
       # Task queue
       PAPERLESS_REDIS: redis://redis:6379
+      # Optional: AI suggestions (title, tags, correspondent …) and chat with your documents,
+      # e.g. with the llama-swap stack via its public domain (see README). Off by default.
+      # Optional secret, so a plain env var (CONVENTIONS § 8)
+      PAPERLESS_AI_ENABLED: ${PAPERLESS_AI_ENABLED:-false}
+      PAPERLESS_AI_LLM_BACKEND: openai-like
+      PAPERLESS_AI_LLM_ENDPOINT: ${PAPERLESS_AI_ENDPOINT:-}
+      PAPERLESS_AI_LLM_API_KEY: ${PAPERLESS_AI_API_KEY:-}
+      PAPERLESS_AI_LLM_MODEL: ${PAPERLESS_AI_MODEL:-small}
+      # Sent with every request: with moe (Qwen4) behind the qwen-proxy of llama-swap,
+      # which would default to xhigh. small ignores it, its thinking is off
+      PAPERLESS_AI_LLM_EXTRA_PARAMS: '{"reasoning_effort": "${PAPERLESS_AI_REASONING:-off}"}'
+      # Embeddings for the chat: a multilingual model at the same endpoint (llama-swap: embed)
+      PAPERLESS_AI_LLM_EMBEDDING_BACKEND: openai-like
+      PAPERLESS_AI_LLM_EMBEDDING_MODEL: ${PAPERLESS_AI_EMBEDDING_MODEL:-embed}
     secrets:
       - secret_key
       - db_password
@@ -60,7 +74,7 @@ services:
     networks:
       npm-proxy:
       internal:
-      egress:   # fetching documents from mail accounts (IMAP)
+      egress:   # mail accounts (IMAP), the AI endpoint via its public domain
         gw_priority: 1   # default route via egress, npm-proxy has no internet
     healthcheck:   # same as the image's own healthcheck
       test: ["CMD", "curl", "-fs", "-S", "-L", "--max-time", "2", "http://127.0.0.1:8000"]
@@ -69,7 +83,7 @@ services:
       retries: 5
       start_period: 60s
     pids_limit: 500
-    mem_limit: 2g
+    mem_limit: 3g   # OCR of large scans, plus the AI libraries when AI is on
     labels:
       # Reverse proxy (npmplus-docker-sync)
       npm.proxy.domains: ${APP_DOMAIN}

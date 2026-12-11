@@ -26,7 +26,7 @@ The repository is public to back up and version the configuration, and as inspir
 | [heimdall](heimdall/) | Monitoring | Start page with tiles for all web apps | – |
 | [gotify](gotify/) | Monitoring | Push notifications for alerts and scripts, live to phone and browser | `oidc` |
 | [nextcloud](nextcloud/) | Apps | Files, office (Collabora), whiteboard, virus scan, SFTP | – |
-| [paperless](paperless/) | Apps | Document management with OCR and full-text search | `tika` |
+| [paperless](paperless/) | Apps | Document management with OCR and full-text search | `tika`, `ai-ocr` |
 | [sillytavern](sillytavern/) | Apps | LLM chat frontend, API requests through a VPN | – |
 | [llama-swap](llama-swap/) | Apps | Local LLM server (llama.cpp) with GPU, models switch on demand | `qwen-proxy` |
 | [hastebin](hastebin/) | Apps | Pastebin for code snippets | – |
