@@ -86,7 +86,7 @@ configs:
   app-config:
     content: |
       # llama-swap config, inlined in docker-compose.yml – changes arrive with a redeploy
-      # option reference: https://github.com/mostlygeek/llama-swap/blob/main/config-schema.json
+      # option reference: https://github.com/mostlygeek/llama-swap/blob/main/docs/config-schema.json
       healthCheckTimeout: 1800   # large models with CPU or NVMe offload take a while to load
       globalTTL: 1800            # unload idle models after 30 minutes, per-model ttl overrides
       logLevel: info
@@ -217,6 +217,82 @@ configs:
           ttl: 600
           aliases:
             - "cydonia-24b"
+
+        # Paperless models: three small models that load together (see the paperless
+        # group under routing below), so Paperless never needs moe
+
+        small:
+          # text model for Paperless: AI suggestions via tool calls and chat answers.
+          # 4B, strong tool calling (TAU2 79.9), 201 languages; thinking off, the tasks
+          # are short and should answer right away
+          name: "Qwen3.5 4B (Q8_0)"
+          cmd: |
+            $${base}
+            -hf ggml-org/Qwen3.5-4B-GGUF:Q8_0
+            --no-mmproj
+            --ctx-size 16384
+            -ngl 99
+            --parallel 1
+            --reasoning-budget 0
+            # Qwen3.5 instruct (non-thinking) sampling, official
+            --temp 0.7
+            --top-p 0.8
+            --top-k 20
+            --min-p 0.0
+            --presence-penalty 1.5
+          ttl: 600
+          aliases:
+            - "qwen3.5-4b"
+
+        ocr:
+          # document OCR for paperless-gpt: reads scans and phone photos that Tesseract
+          # gets wrong. 0.9B plus its vision encoder
+          name: "GLM-OCR 0.9B (Q8_0)"
+          cmd: |
+            $${base}
+            -hf ggml-org/GLM-OCR-GGUF:Q8_0
+            --ctx-size 8192
+            -ngl 99
+            --parallel 1
+            # greedy decoding like upstream (do_sample false), and a cap in case a
+            # bad scan makes it repeat itself; a dense page is ~1,500 tokens
+            --temp 0
+            --n-predict 4096
+          ttl: 600
+          aliases:
+            - "glm-ocr"
+
+        embed:
+          # embeddings for the Paperless chat (/v1/embeddings): multilingual, so German
+          # questions find German documents. 300M
+          name: "EmbeddingGemma 300M (Q8_0)"
+          cmd: |
+            $${base}
+            -hf ggml-org/embeddinggemma-300M-GGUF:Q8_0
+            --embedding
+            # each input must fit one batch, 2048 is the model's context
+            --ctx-size 2048
+            --batch-size 2048
+            --ubatch-size 2048
+            -ngl 99
+            --parallel 1
+          ttl: 600
+          aliases:
+            - "embeddinggemma"
+
+      routing:
+        router:
+          settings:
+            groups:
+              # every model not listed here is in the default group: one at a time on the GPU.
+              # moe fills the 3090 on its own, so this group swaps with the big models too
+              paperless:
+                swap: false       # all three load together, ~10 GB of VRAM
+                exclusive: true   # loading them unloads the big model, and vice versa
+                members:
+                  - "small"
+                  - "ocr"
+                  - "embed"
 
 networks:
   npm-proxy:

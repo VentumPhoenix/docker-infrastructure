@@ -29,8 +29,21 @@ The key under `models:` in the config is the model id in API requests; every ent
 | `moe-xl` | `qwen4-xl` | Qwen4 35B A3B (MoE) | UD-Q4_K_XL (~25 GB) | 192K | test: 3 expert layers in RAM (`--n-cpu-moe 3`), slower decode than `moe` |
 | `rp` | `magidonia-24b` | TheDrummer Magidonia 24B | Q5_K_M (~17 GB) | 32K | main roleplay model, no chat template |
 | `translate` | `cydonia-24b` | TheDrummer Cydonia 24B | Q4_K_M (~14 GB) | 16K | translation endpoint, low temperature |
+| `small` | `qwen3.5-4b` | Qwen3.5 4B | Q8_0 (~4.5 GB) | 16K | text model for [Paperless](../paperless/README.md#ai-suggestions-and-chat): suggestions (tool calls) and chat, thinking off |
+| `ocr` | `glm-ocr` | GLM-OCR 0.9B | Q8_0 (~1.4 GB) | 8K | document OCR for Paperless ([variant ai-ocr](../paperless/README.md#ai-ocr-paperless-gpt)) |
+| `embed` | `embeddinggemma` | EmbeddingGemma 300M | Q8_0 (~0.3 GB) | 2K | embeddings for the chat in [Paperless](../paperless/README.md#ai-suggestions-and-chat), multilingual |
 
-The curated set covers chat/agent (`moe`), roleplay (`rp`) and translation (`translate`). To add a model, copy an entry in the config and redeploy.
+The curated set covers chat/agent (`moe`), roleplay (`rp`) and translation (`translate`), plus three small models for Paperless (`small`, `ocr`, `embed`). To add a model, copy an entry in the config and redeploy.
+
+### Paperless models
+
+Paperless needs no big model: suggestions are one tool call on one document, chat answers come from a few matching text passages. `small`, `ocr` and `embed` run on the GPU, and the group `paperless` under `routing.router.settings.groups` loads them **together** (`swap: false`, roughly 10 GB of VRAM), so suggestions, chat and OCR never push each other out. `moe` fills the 3090 on its own (~20.5 GB weights + ~2 GB KV cache), so the group swaps with the big models as a whole (`exclusive: true`): the first Paperless request unloads `moe`, the next `moe` request unloads the Paperless models.
+
+Every other model sits in llama-swap's default group, one at a time on the GPU. After 10 idle minutes (`ttl: 600`) the Paperless models unload again.
+
+- **`small`** ([Qwen3.5 4B](https://huggingface.co/Qwen/Qwen3.5-4B)): strong tool calling for its size (TAU2-Bench 79.9, BFCL-V4 50.3), 201 languages. Thinking is off (`--reasoning-budget 0`), the official non-thinking sampling is set, and `--no-mmproj` skips its vision part.
+- **`ocr`** ([GLM-OCR](https://huggingface.co/zai-org/GLM-OCR), #1 on OmniDocBench v1.5): reads whole pages, also crooked phone photos and faxes where Tesseract fails. Greedy decoding like upstream, and `--n-predict 4096` caps a page in case a bad scan makes it repeat itself. Test results and the comparison with other OCR models: [AI OCR in the paperless stack](../paperless/README.md#ai-ocr-paperless-gpt).
+- **`embed`** ([EmbeddingGemma](https://huggingface.co/google/embeddinggemma-300m)): `/v1/embeddings`, trained on 100+ languages, so German questions find German documents (the Paperless default `all-MiniLM-L6-v2` is English-only).
 
 ## Notes
 
@@ -65,7 +78,7 @@ The `qwen-proxy` variant puts an [OpenResty](https://github.com/openresty/openre
 - `enable_thinking: false` present → drops it (the conflict trigger), so the template falls back to its own default (`high`)
 - a valid effort level (`xhigh`/`high`/`low`/`off`) → passes through unchanged
 
-Everything else (`/health`, model loads, non-chat endpoints) goes through untouched. The proxy talks to the app over a per-stack `internal` network (alias `app-internal`), because `npm-proxy` has inter-container communication off. The proxy needs the capabilities `CHOWN`, `SETUID` and `SETGID` — the hardened base drops all caps, and the nginx master needs them to drop privileges to `nobody`.
+Everything else (`/health`, model loads, non-chat endpoints) goes through untouched. GLM-OCR (`ocr`) simply ignores the injected `reasoning_effort`. The proxy talks to the app over a per-stack `internal` network (alias `app-internal`), because `npm-proxy` has inter-container communication off. The proxy needs the capabilities `CHOWN`, `SETUID` and `SETGID` — the hardened base drops all caps, and the nginx master needs them to drop privileges to `nobody`.
 
 ### UI login and hidden API path
 
