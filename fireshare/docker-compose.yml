@@ -1,0 +1,138 @@
+# Fireshare – share game clips and videos with a link, no account needed to watch
+# Upstream: https://github.com/fireshare-app/fireshare
+# Requires: networks npm-proxy and egress (stack npmplus)
+# Updates: auto
+
+x-required:
+  - ${APP_DOMAIN:?}
+  - ${FIRESHARE_ADMIN_PASSWORD:?}
+
+x-base: &base
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+x-hardened: &hardened
+  <<: *base
+  cap_drop:
+    - ALL
+
+services:
+  app:
+    <<: *hardened
+    # lite: CPU transcoding with the system FFmpeg, a fifth of the size of the CUDA image
+    image: shaneisrael/fireshare:latest-lite
+    environment:
+      TZ: ${TZ:-Europe/Berlin}
+      # Share links and link previews (Open Graph) use https://<DOMAIN>
+      DOMAIN: ${APP_DOMAIN}
+      # Port above 1024, so nginx inside needs no capability to bind it
+      FIRESHARE_PORT: "8080"
+      SECURE_COOKIES: "true"
+      # Owner of the files in /data, /processed and new uploads
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      # Admin account, applied on every start. Plain env var: Fireshare has no *_FILE support (CONVENTIONS § 8)
+      ADMIN_USERNAME: ${FIRESHARE_ADMIN_USER:-admin}
+      ADMIN_PASSWORD: ${FIRESHARE_ADMIN_PASSWORD}
+      # Extra 480p/720p/1080p copies for slow connections, costs a lot of CPU
+      ENABLE_TRANSCODING: ${FIRESHARE_TRANSCODING:-false}
+      # Optional: announce new clips to a webhook, e.g. Gotify (see README). Set both or
+      # neither, Fireshare refuses to start with only one. Plain env vars, the URL holds
+      # the token, but Fireshare has no *_FILE support (CONVENTIONS § 8)
+      GENERIC_WEBHOOK_URL: ${FIRESHARE_WEBHOOK_URL:-}
+      GENERIC_WEBHOOK_PAYLOAD: ${FIRESHARE_WEBHOOK_PAYLOAD:-}
+    volumes:
+      - app-data:/data
+      - app-processed:/processed
+      # Your library: a volume by default, or a host folder (owned by PUID/PGID)
+      - ${FIRESHARE_VIDEOS_DIR:-app-videos}:/videos
+      - ${FIRESHARE_IMAGES_DIR:-app-images}:/images
+    networks:
+      npm-proxy:
+      egress:   # webhooks (e.g. Gotify via its public domain), game artwork from SteamGridDB
+        gw_priority: 1   # default route via egress, npm-proxy has no internet
+    healthcheck:   # the image has no curl/wget; /api/loggedin goes through nginx to the app
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/loggedin', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 120s   # database migrations on the first start
+    cap_add:   # the entrypoint runs as root: creates the app user, fixes ownership, then drops to PUID/PGID
+      - CHOWN          # ownership of /data and /processed, nginx temp folders
+      - DAC_OVERRIDE   # root writes into folders of other users: nginx cache, /data (secret key, lock files)
+      - SETUID         # gosu and the nginx workers switch to the app user
+      - SETGID
+    # nginx starts one worker per CPU core, each with a pool of 64 threads (~65 per core)
+    pids_limit: 4096
+    mem_limit: 1g
+    labels:
+      # Reverse proxy (npmplus-docker-sync)
+      npm.proxy.domains: ${APP_DOMAIN}
+      npm.proxy.port: "8080"
+      npm.proxy.scheme: "http"
+      # Large video uploads, and the admin event stream stays open
+      npm.proxy.advanced.config: |
+        client_max_body_size 0;
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+      # Monitoring (AutoKuma)
+      kuma.fireshare.http.name: "Fireshare"
+      kuma.fireshare.http.url: "https://${APP_DOMAIN}/api/loggedin"
+      kuma.fireshare.http.parent_name: "apps"
+      # Dashboard (Homepage)
+      homepage.group: "Apps"
+      homepage.name: "Fireshare"
+      homepage.icon: "fireshare"
+      homepage.href: "https://${APP_DOMAIN}"
+      homepage.description: "Clip sharing"
+
+  # One-shot job: Fireshare accepts uploads WITHOUT login by default (the API is open, only
+  # the button is hidden), so anyone could fill the disk. This turns allow_public_upload off,
+  # once, after app has written its config. Turning it back on in the UI sticks.
+  config-init:
+    <<: *hardened
+    image: alpine:3.24
+    user: "${PUID:-1000}:${PGID:-1000}"   # config.json belongs to the app user (mode 600)
+    command:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        F=/data/config.json
+        M=/data/.public_upload_closed
+        if [ -f "$$M" ]; then
+          echo "public upload was closed before, unchanged"
+          exit 0
+        fi
+        sed -i 's/"allow_public_upload": true/"allow_public_upload": false/' "$$F"
+        grep -q '"allow_public_upload": false' "$$F"
+        touch "$$M"
+        echo "public upload closed (allow_public_upload: false)"
+    depends_on:
+      app:
+        condition: service_healthy
+    volumes:
+      - app-data:/data
+    network_mode: none
+    read_only: true
+    pids_limit: 10
+    mem_limit: 16m
+    restart: "no"   # one-shot job, overrides the anchor
+
+volumes:
+  app-data:
+  app-processed:
+  app-videos:
+  app-images:
+
+networks:
+  npm-proxy:
+    name: ${NPM_PROXY_NETWORK:-npm-proxy}
+    external: true
+  egress:
+    name: ${EGRESS_NETWORK:-egress}
+    external: true

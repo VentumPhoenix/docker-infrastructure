@@ -17,8 +17,8 @@ Every variable used in any stack is listed here. **Same purpose → same name**,
 | `APP_DOMAIN` | ✅ | – | Public domain of the stack's main service, without `https://` | every stack |
 | `APP_VERSION` | ◐ if used | – | Image tag, when several services share one image or upgrades must go version by version | authentik, nextcloud, gitlab, wazuh |
 | `TZ` | – | `Europe/Berlin` | Time zone of the containers | every stack except hastebin and netbird |
-| `PUID` | – | `1000` | User ID the app runs as (only images that support it) | homepage, paperless, heimdall, mealie |
-| `PGID` | – | `1000` | Group ID the app runs as | homepage, paperless, heimdall, mealie |
+| `PUID` | – | `1000` | User ID the app runs as (only images that support it) | homepage, paperless, heimdall, mealie, fireshare |
+| `PGID` | – | `1000` | Group ID the app runs as | homepage, paperless, heimdall, mealie, fireshare |
 
 ## Additional domains
 
@@ -215,6 +215,13 @@ Accounts an automation tool uses to log into an app. Pattern: `<APP>_SERVICE_USE
 | `GOTIFY_ADMIN_USER` | – | `admin` | First admin, created on the first start | gotify |
 | `GOTIFY_ADMIN_PASSWORD` | ✅ | – | Password of the first admin, only used on the first start | gotify |
 | `GOTIFY_MCP_ENABLED` | – | `false` | MCP endpoint at `/mcp`: AI agents send messages with an application token | gotify |
+| `FIRESHARE_ADMIN_USER` | – | `admin` | Name of the admin account (Fireshare warns while it is `admin`) | fireshare |
+| `FIRESHARE_ADMIN_PASSWORD` | ✅ | – | Password of the admin account, applied on **every** start | fireshare |
+| `FIRESHARE_VIDEOS_DIR` | – | `app-videos` (volume) | Video library; a host path (owned by `PUID`/`PGID`) replaces the volume | fireshare |
+| `FIRESHARE_IMAGES_DIR` | – | `app-images` (volume) | Image library; a host path (owned by `PUID`/`PGID`) replaces the volume | fireshare |
+| `FIRESHARE_TRANSCODING` | – | `false` | Extra 480p/720p/1080p copies of every video (CPU-heavy) | fireshare |
+| `FIRESHARE_WEBHOOK_URL` | – | – | Webhook for new clips, e.g. `https://<gotify>/message?token=<app token>`. Only together with the payload | fireshare |
+| `FIRESHARE_WEBHOOK_PAYLOAD` | – | – | JSON body with placeholders like `[[video_url]]`; Gotify example in `.env.example`. Only together with the URL | fireshare |
 
 ## Infrastructure (`npmplus` and `remote-host`)
 
