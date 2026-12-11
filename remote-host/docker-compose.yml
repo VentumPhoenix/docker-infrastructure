@@ -2,7 +2,7 @@
 #   Dockhand (Hawser), Beszel (agent), NPMplus (npmplus-docker-sync + gateway), Uptime Kuma + Homepage (socket proxy)
 # Upstream: https://github.com/Finsys/hawser, https://github.com/henrygd/beszel,
 #           https://github.com/VentumPhoenix/npmplus-docker-sync, https://github.com/wollomatic/socket-proxy
-# Requires: NetBird on this host, Docker Engine 28+, the central host (see README)
+# Requires: NetBird on this host, Docker Engine 29+ (for the app stacks, see README), the central host
 # Updates: manual – Dockhand deploys through Hawser, it can't update this stack reliably
 
 x-required:

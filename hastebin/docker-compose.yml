@@ -86,3 +86,6 @@ networks:
     external: true
   internal:
     internal: true
+    ipam:
+      config:
+        - subnet: 0.0.0.0/${INTERNAL_NET_SIZE:-28}   # size only, Docker picks a free block (CONVENTIONS § 10)

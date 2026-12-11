@@ -8,7 +8,7 @@ What changes when switching an existing deployment to the stacks as they are des
 
 ## Requirements
 
-- **Docker Engine 28.0** and **Docker Compose v2.33.1** or newer on the host (and in Dockhand), because of `gw_priority` on the `egress` network. Check with `docker version` and `docker compose version`. See [README](README.md#requirements).
+- **Docker Engine 29.0** and **Docker Compose v2.33.1** or newer on the host (and in Dockhand), because of the size-only subnets of the stack networks and `gw_priority` on the `egress` network. Docker 28 creates the stack networks broken without an error. Check with `docker version` and `docker compose version`. See [README](README.md#requirements).
 
 ## Order
 

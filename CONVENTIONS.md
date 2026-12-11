@@ -72,7 +72,7 @@ The layers in detail:
    In both, containers can't reach each other (ICC off + `firewall`), not even on an allowed port. They can resolve each other's names through Docker's DNS, so a container learns which others have outbound access, but can't connect to them. When the `firewall` stops, it keeps these rules, so `egress` never runs unfiltered.
    > NPMplus only handles **inbound** traffic. It is not a forward proxy, so outbound connections never go through it. Services of the same stack talk to each other via `internal`, never via their public domain.
    >
-   > `gw_priority` needs **Docker Engine 28.0** and **Docker Compose v2.33.1** or newer (see [README](README.md#requirements)). Don't use compose features that need newer versions without updating the requirements table.
+   > `gw_priority` needs **Docker Engine 28.0** and **Docker Compose v2.33.1** or newer, the size-only subnets of stack networks (§ 10) need **Docker Engine 29.0** (see [README](README.md#requirements)). Don't use compose features that need newer versions without updating the requirements table.
 4. **Docker API:** Only through `socket-proxy` with a minimal read-only allowlist. Only trusted services join that network.
 5. **Container:** No new privileges, all capabilities dropped where possible, read-only root filesystem where possible, memory and PID limits on every service.
 6. **Secrets:** Passed as files (`/run/secrets/…`), not as environment variables. Environment variables of every container can be read through the Docker API (`containers/<id>/json`), and thus by every service in `socket-proxy`.
@@ -465,7 +465,7 @@ Groups inside `environment` are separated by a short comment (`# Database`, `# E
 | `DB_<PURPOSE>` | the stack's own database | `DB_PASSWORD` |
 | `<APP>_DB_<PURPOSE>` | only if a stack has several databases | `DIRECTUS_DB_PASSWORD`, `PRETIX_DB_PASSWORD` |
 | `EMAIL_<PURPOSE>` | outgoing email (SMTP) | `EMAIL_HOST`, `EMAIL_FROM` |
-| `<NETWORK>_<PURPOSE>` | shared networks, named after the network | `NPM_PROXY_NETWORK`, `SOCKET_PROXY_HOST` |
+| `<NETWORK>_<PURPOSE>` | networks, named after the network key | `NPM_PROXY_NETWORK`, `SOCKET_PROXY_HOST`, `INTERNAL_NET_SIZE` |
 | `<APP>_SERVICE_USER` / `<APP>_SERVICE_PASSWORD` | account an automation tool uses to log into an app | `NPM_SERVICE_USER`, `KUMA_SERVICE_USER` |
 | `<APP>_URL` | full URL of a shared service that other stacks talk to | `AUTHENTIK_URL` |
 | `<SERVICE>_DOMAIN` | public domain of an additional service in the stack (the main one is `APP_DOMAIN`) | `COLLABORA_DOMAIN`, `WHITEBOARD_DOMAIN` |
@@ -602,6 +602,9 @@ networks:
     external: true
   internal:
     internal: true
+    ipam:
+      config:
+        - subnet: 0.0.0.0/${INTERNAL_NET_SIZE:-28}   # size only, Docker picks a free block (CONVENTIONS § 10)
   egress:             # only if needed
     name: ${EGRESS_NETWORK:-egress}
     external: true
@@ -658,6 +661,9 @@ On remote hosts, the `remote-host` stack creates the same four networks with the
   ```
 - A **published port** needs a network that isn't `internal`. If a service only has `internal` but publishes a port (e.g. SFTP), it joins `egress` for that, with a comment.
 - `internal` gets no `name:`. Compose turns it into `<stack>_internal` automatically.
+- **Every network a stack creates gets a size**, never a fixed subnet: `ipam.config.subnet: 0.0.0.0/${<KEY>_NET_SIZE:-28}` (e.g. `INTERNAL_NET_SIZE`). The `0.0.0.0` means "any free block of this size": Docker packs these networks into its address pools. Without it, every network takes a whole /16, and a host runs out of networks after about 30. `/28` holds up to 13 containers; if a stack needs more, raise the default in its compose file (`27` = 29 containers). Changing the size takes effect on the next deploy, Compose recreates the network and restarts the stack's containers.
+  > Needs **Docker Engine 29.0** or newer. **Docker 28 accepts it without an error but creates a broken network** (literally `0.0.0.0/28`, no gateway), so check `docker version` on every host first.
+- **Exceptions to sizes:** `npm-proxy` and `socket-proxy` keep their fixed subnets (the firewall relies on the IPs). The shared `egress` and `egress-lan` keep Docker's default (a /16 each): giving them a size changes their definition, and Compose can only recreate a network when no other stack is attached, i.e. all app stacks would have to stop first.
 - **Exception:** stacks meant for hosts without `npmplus` or `remote-host` (e.g. `influxdb/docker-compose.telegraf.yml`) keep a stack-local `egress` with ICC off, because the shared one doesn't exist there.
 - Fixed IPs (`ipv4_address`) exist only in the `npmplus` and `remote-host` stacks, because the firewall rules rely on them. To keep them from colliding with dynamic addresses, the network splits its subnet: fixed IPs in the lower half (`.2`–`.127`), dynamic ones via `ip_range` in the upper half (`.128/25`).
 - Networks that only exist temporarily for a migration (e.g. `npm-legacy` → old `npm-frontend`) are marked with a comment and removed once the migration is done. They live in the migration files (e.g. `npmplus/legacy/`), not in the variant files.
@@ -992,6 +998,9 @@ networks:
     external: true
   internal:
     internal: true
+    ipam:
+      config:
+        - subnet: 0.0.0.0/${INTERNAL_NET_SIZE:-28}   # size only, Docker picks a free block (CONVENTIONS § 10)
   egress:
     name: ${EGRESS_NETWORK:-egress}
     external: true
@@ -1043,7 +1052,7 @@ DB_PASSWORD=
 - [ ] No `ports:`, only `app` in `npm-proxy`, DBs only in `internal`
 - [ ] Services that stack mates address by name and that are also in `npm-proxy`/`egress`/`egress-lan` have the alias `<service>-internal` in `internal`, and every address uses it
 - [ ] Shared networks external, with `name: ${NPM_PROXY_NETWORK:-npm-proxy}` / `${SOCKET_PROXY_NETWORK:-socket-proxy}` / `${EGRESS_NETWORK:-egress}` / `${EGRESS_LAN_NETWORK:-egress-lan}`
-- [ ] `internal` with `internal: true`, `egress` only where really needed (internal URLs checked first), `egress-lan` only for LAN/NetBird/host, with a reason and `gw_priority: 1`
+- [ ] `internal` with `internal: true` and a size (`subnet: 0.0.0.0/${INTERNAL_NET_SIZE:-28}`), `egress` only where really needed (internal URLs checked first), `egress-lan` only for LAN/NetBird/host, with a reason and `gw_priority: 1`
 - [ ] No direct Docker socket
 - [ ] Volumes named `<service>-<purpose>`
 - [ ] Every container with an explicit healthcheck (except one-shot jobs), `pids_limit`, `mem_limit`

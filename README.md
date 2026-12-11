@@ -64,7 +64,7 @@ The full rule set is in **[CONVENTIONS.md](CONVENTIONS.md)**. Every variable is 
 
 | Component | Minimum | Why |
 |---|---|---|
-| Docker Engine | **28.0** | `gw_priority` on the `egress` / `egress-lan` networks (default route for apps, because `npm-proxy` has no internet) |
+| Docker Engine | **29.0** | size-only subnets of the stack networks (`0.0.0.0/28`, so a network doesn't take a whole /16). Docker 28 creates them **broken without an error**. `gw_priority` on `egress` / `egress-lan` needs 28.0 |
 | Docker Compose | **v2.33.1** (`docker compose`, not the old `docker-compose`) | `gw_priority` in compose files |
 | Host | Linux with iptables (nft or legacy) | the `firewall` of the `npmplus` stack manages `DOCKER-USER` and `INPUT` |
 

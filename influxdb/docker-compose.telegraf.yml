@@ -144,3 +144,6 @@ networks:
   egress:
     driver_opts:
       com.docker.network.bridge.enable_icc: "false"
+    ipam:
+      config:
+        - subnet: 0.0.0.0/${EGRESS_NET_SIZE:-28}   # size only, Docker picks a free block (CONVENTIONS § 10)

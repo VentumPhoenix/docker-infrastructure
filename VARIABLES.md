@@ -44,6 +44,15 @@ These must have the **same value in every stack**.
 | `SOCKET_PROXY_HOST` | – | `socket-proxy` | Host name under which the socket proxy is reached | homepage, uptime-kuma |
 | `SOCKET_PROXY_PORT` | – | `2375` | Port of the socket proxy | homepage, uptime-kuma, beszel, remote-host |
 
+## Stack networks
+
+Per stack: each stack can set its own value.
+
+| Variable | Req. | Default | Description | Used in |
+|---|---|---|---|---|
+| `INTERNAL_NET_SIZE` | – | `28` | Size of the stack's `internal` network as prefix length (`28` = up to 13 containers, `27` = 29). Docker picks a free block of that size (needs Docker 29, see CONVENTIONS § 10) | authentik, dockhand, hastebin, llama-swap (qwen-proxy), mealie, nextcloud, paperless, patchmon, semaphore, sillytavern, tandoor, uptime-kuma, wazuh, website |
+| `EGRESS_NET_SIZE` | – | `28` | Size of the stack-local `egress` network of `influxdb/docker-compose.telegraf.yml` (hosts without `npmplus`) | influxdb |
+
 ## NetBird (remote hosts)
 
 | Variable | Req. | Default | Description | Used in |
