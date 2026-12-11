@@ -5,3 +5,6 @@
 
 # State and backups of npmplus/migrate-from-npm.sh (backups contain private keys)
 .migration/
+
+# Local state of AI coding tools
+.qwen/
