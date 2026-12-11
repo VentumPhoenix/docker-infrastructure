@@ -103,6 +103,9 @@ OIDC client of an app at Authentik. Pattern: `<APP>_OIDC_CLIENT_ID` / `<APP>_OID
 | `GRAFANA_OIDC_ENABLED` | – | `false` | Enable login via Authentik | grafana |
 | `GRAFANA_OIDC_CLIENT_ID` | ◐ if enabled | – | Client ID of the Authentik provider | grafana |
 | `GRAFANA_OIDC_CLIENT_SECRET` | ◐ if enabled | – | Client secret of the Authentik provider | grafana |
+| `GOTIFY_OIDC_ISSUER` | ◐ variant `oidc` | – | Issuer exactly as Authentik shows it ("OpenID Configuration Issuer"), e.g. `https://auth.example.com/application/o/gotify/` | gotify |
+| `GOTIFY_OIDC_CLIENT_ID` | ◐ variant `oidc` | – | Client ID of the Authentik provider | gotify |
+| `GOTIFY_OIDC_CLIENT_SECRET` | ◐ variant `oidc` | – | Client secret of the Authentik provider (reaches the container as a file) | gotify |
 
 ## Metrics (InfluxDB)
 
@@ -209,13 +212,16 @@ Accounts an automation tool uses to log into an app. Pattern: `<APP>_SERVICE_USE
 | `PATCHMON_JWT_SECRET` | ✅ | – | Signs login tokens. Never change it after setup, every session is invalid then. Generate: `openssl rand -hex 64` | patchmon |
 | `PATCHMON_SESSION_SECRET` | ✅ | – | Encrypts sessions. Never change it after setup. Generate: `openssl rand -hex 64` | patchmon |
 | `PATCHMON_AI_ENCRYPTION_KEY` | ✅ | – | Encrypts stored AI provider credentials. Never change it after setup, they become unreadable. Generate: `openssl rand -hex 64` | patchmon |
+| `GOTIFY_ADMIN_USER` | – | `admin` | First admin, created on the first start | gotify |
+| `GOTIFY_ADMIN_PASSWORD` | ✅ | – | Password of the first admin, only used on the first start | gotify |
+| `GOTIFY_MCP_ENABLED` | – | `false` | MCP endpoint at `/mcp`: AI agents send messages with an application token | gotify |
 
 ## Infrastructure (`npmplus` and `remote-host`)
 
 | Variable | Req. | Default | Description |
 |---|---|---|---|
 | `DOCKER_GID` | ✅ | – | Group ID of the Docker socket on the host: `ls -ln /var/run/docker.sock`. Also used by `remote-host` and `influxdb/docker-compose.telegraf.yml`, which bring their own socket proxy |
-| `NPM_PROXY_NET_PREFIX` | – | `172.30.0` | First three octets of the `npm-proxy` subnet. Change only if it collides. Also used by `gitlab` (trusted proxy IP) |
+| `NPM_PROXY_NET_PREFIX` | – | `172.30.0` | First three octets of the `npm-proxy` subnet. Change only if it collides. Also used by `gitlab`, `patchmon` and `gotify` (trusted proxy) |
 | `NPM_PROXY_BRIDGE` | – | `br-npm` | Name of the Linux bridge of `npm-proxy` (used by `firewall`, max. 15 characters) |
 | `SOCKET_PROXY_NET_PREFIX` | – | `172.31.0` | First three octets of the `socket-proxy` subnet. Also used by the Beszel `agent` variant, which runs in the host network and has to reach the socket proxy by IP |
 | `SOCKET_PROXY_BRIDGE` | – | `br-sockprx` | Name of the Linux bridge of `socket-proxy` (max. 15 characters) |

@@ -1,0 +1,108 @@
+# Gotify – push notifications: apps and scripts send messages, phones and browsers receive them live
+# Upstream: https://github.com/gotify/server
+# Requires: networks npm-proxy and egress (stack npmplus), stack authentik
+# Updates: auto
+#
+# Variant oidc: login via Authentik (OIDC), also in the Android app. Replaces the
+# base file in Dockhand; everything else is identical to docker-compose.yml.
+
+x-required:
+  - ${APP_DOMAIN:?}
+  - ${GOTIFY_ADMIN_PASSWORD:?}
+  # OIDC:
+  - ${GOTIFY_OIDC_ISSUER:?copy "OpenID Configuration Issuer" from the Authentik provider}
+  - ${GOTIFY_OIDC_CLIENT_ID:?from the Authentik provider}
+  - ${GOTIFY_OIDC_CLIENT_SECRET:?from the Authentik provider}
+
+x-base: &base
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+x-hardened: &hardened
+  <<: *base
+  cap_drop:
+    - ALL
+
+services:
+  app:
+    <<: *hardened
+    image: gotify/server:3
+    environment:
+      TZ: ${TZ:-Europe/Berlin}
+      # Port above 1024, so no capability is needed to bind it
+      GOTIFY_SERVER_PORT: "8080"
+      # Behind NPMplus: real client IP from X-Forwarded-For, session cookie only over HTTPS
+      GOTIFY_SERVER_TRUSTEDPROXIES: ${NPM_PROXY_NET_PREFIX:-172.30.0}.0/24
+      GOTIFY_SERVER_SECURECOOKIE: "true"
+      # Only the admin creates users, nobody registers on their own
+      GOTIFY_REGISTRATION: "false"
+      # MCP endpoint (/mcp): AI agents send messages with an application token
+      GOTIFY_MCP_ENABLED: ${GOTIFY_MCP_ENABLED:-false}
+      # First admin, only used when the database is created
+      GOTIFY_DEFAULTUSER_NAME: ${GOTIFY_ADMIN_USER:-admin}
+      GOTIFY_DEFAULTUSER_PASS_FILE: /run/secrets/admin_password
+      # OIDC: login via Authentik, new users are created on their first login. Members of
+      # the Authentik group "Gotify Admins" become admins, everyone else a normal user.
+      # Local login stays on as a fallback for the first admin. The issuer must match
+      # Authentik's exactly, or Gotify refuses to start
+      GOTIFY_OIDC_ENABLED: "true"
+      GOTIFY_OIDC_IDP_NAME: "Authentik"
+      GOTIFY_OIDC_ISSUER: ${GOTIFY_OIDC_ISSUER}
+      GOTIFY_OIDC_CLIENTID: ${GOTIFY_OIDC_CLIENT_ID}
+      GOTIFY_OIDC_CLIENTSECRET_FILE: /run/secrets/oidc_client_secret
+      GOTIFY_OIDC_REDIRECTURL: "https://${APP_DOMAIN}/auth/oidc/callback"
+      GOTIFY_OIDC_GROUPS_CLAIM: "groups"
+      GOTIFY_OIDC_GROUPS_ADMIN: "Gotify Admins"
+    secrets:
+      - admin_password
+      - oidc_client_secret   # OIDC
+    volumes:
+      - app-data:/app/data
+    networks:
+      npm-proxy:
+      egress:   # OIDC: discovery and token exchange with Authentik via its public domain
+        gw_priority: 1   # default route via egress, npm-proxy has no internet
+    healthcheck:   # same as the image's own healthcheck
+      test: ["CMD", "curl", "--fail", "-s", "-o", "/dev/null", "http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    pids_limit: 200
+    mem_limit: 256m
+    labels:
+      # Reverse proxy (npmplus-docker-sync), WebSockets for /stream are on by default
+      npm.proxy.domains: ${APP_DOMAIN}
+      npm.proxy.port: "8080"
+      npm.proxy.scheme: "http"
+      # Monitoring (AutoKuma)
+      kuma.gotify.http.name: "Gotify"
+      kuma.gotify.http.url: "https://${APP_DOMAIN}/health"
+      kuma.gotify.http.parent_name: "monitoring"
+      # Dashboard (Homepage)
+      homepage.group: "Monitoring"
+      homepage.name: "Gotify"
+      homepage.icon: "gotify"
+      homepage.href: "https://${APP_DOMAIN}"
+      homepage.description: "Push notifications"
+
+secrets:
+  admin_password:
+    environment: GOTIFY_ADMIN_PASSWORD
+  oidc_client_secret:   # OIDC
+    environment: GOTIFY_OIDC_CLIENT_SECRET
+
+volumes:
+  app-data:
+
+networks:
+  npm-proxy:
+    name: ${NPM_PROXY_NETWORK:-npm-proxy}
+    external: true
+  egress:   # OIDC
+    name: ${EGRESS_NETWORK:-egress}
+    external: true

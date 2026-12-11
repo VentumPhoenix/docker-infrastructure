@@ -24,6 +24,7 @@ The repository is public to back up and version the configuration, and as inspir
 | [influxdb](influxdb/) | Monitoring | Time series database for metrics. Telegraf collector for every host included | `telegraf` (every host) |
 | [grafana](grafana/) | Monitoring | Dashboards for metrics (InfluxDB) | – |
 | [heimdall](heimdall/) | Monitoring | Start page with tiles for all web apps | – |
+| [gotify](gotify/) | Monitoring | Push notifications for alerts and scripts, live to phone and browser | `oidc` |
 | [nextcloud](nextcloud/) | Apps | Files, office (Collabora), whiteboard, virus scan, SFTP | – |
 | [paperless](paperless/) | Apps | Document management with OCR and full-text search | `tika` |
 | [sillytavern](sillytavern/) | Apps | LLM chat frontend, API requests through a VPN | – |
