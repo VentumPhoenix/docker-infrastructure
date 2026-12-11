@@ -47,7 +47,7 @@ services:
       TRUSTED_PROXY_RANGES: ${NPM_PROXY_NET_PREFIX:-172.30.0}.0/24
       CORS_ORIGIN: "https://${APP_DOMAIN}"
       # Web SSH terminal: pin host keys across container recreations
-      PATCHMON_SSH_KNOWN_HOSTS: /data/ssh/known_hosts
+      PATCHMON_SSH_KNOWN_HOSTS: /home/nonroot/known_hosts
       # RDP: guacd shares this container's network namespace, see the guacd service
       GUACD_ADDRESS: "127.0.0.1:4822"
       # Plain env vars: PatchMon has no *_FILE support (CONVENTIONS § 8 fallback)
@@ -67,7 +67,10 @@ services:
       SESSION_SECRET: ${PATCHMON_SESSION_SECRET}
       AI_ENCRYPTION_KEY: ${PATCHMON_AI_ENCRYPTION_KEY}
     volumes:
-      - app-data:/data
+      # The image runs as nonroot (65532) and has no /data; a volume on a new path would
+      # belong to root. Its home directory exists and belongs to nonroot, so the volume
+      # takes over that owner.
+      - app-data:/home/nonroot
     networks:
       npm-proxy:
       internal:
@@ -128,12 +131,14 @@ services:
     <<: *hardened
     image: redis:8-alpine
     command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}"]
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD}   # for the healthcheck, redis-cli reads it itself
     volumes:
       - redis-data:/data
     networks:
       - internal
     healthcheck:
-      test: ["CMD-SHELL", "redis-cli --no-auth-warning -a $${REDIS_PASSWORD} ping"]
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]   # redis-cli exits 0 even on auth errors
       interval: 30s
       timeout: 5s
       retries: 3
@@ -147,9 +152,8 @@ services:
 
   # RDP: in-browser RDP for Windows hosts. Shares the app's network namespace,
   # because the app hands guacd a per-session port on 127.0.0.1 that guacd cannot
-  # reach from a network of its own. No depends_on in either direction: that would
-  # be a dependency cycle through the shared namespace, and the two do not need
-  # each other at start-up. The upstream image is pinned to an exact version.
+  # reach from a network of its own. network_mode "service:app" already makes Compose
+  # start app first, so no depends_on. The upstream image is pinned to an exact version.
   guacd:
     <<: *hardened
     image: guacamole/guacd:1.6.0
@@ -161,8 +165,12 @@ services:
         trap 'kill $$pid; wait $$pid; exit 0' TERM INT
         while kill -0 $$pid 2>/dev/null && ls /sys/class/net | grep -q '^eth'; do sleep 5 & wait $$!; done
         kill $$pid 2>/dev/null; exit 1
-    # RDP: no healthcheck, the upstream image ships none, and a port probe cannot
-    # see the app's namespace from here
+    healthcheck:   # as upstream: guacd listens, and the app's namespace still exists
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 4822 && ls /sys/class/net | grep -q '^eth'"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     read_only: true
     tmpfs:
       - /tmp:size=64m

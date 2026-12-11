@@ -44,7 +44,7 @@ services:
       TRUSTED_PROXY_RANGES: ${NPM_PROXY_NET_PREFIX:-172.30.0}.0/24
       CORS_ORIGIN: "https://${APP_DOMAIN}"
       # Web SSH terminal: pin host keys across container recreations
-      PATCHMON_SSH_KNOWN_HOSTS: /data/ssh/known_hosts
+      PATCHMON_SSH_KNOWN_HOSTS: /home/nonroot/known_hosts
       # Plain env vars: PatchMon has no *_FILE support (CONVENTIONS § 8 fallback)
       # Database
       POSTGRES_HOST: postgres
@@ -62,7 +62,10 @@ services:
       SESSION_SECRET: ${PATCHMON_SESSION_SECRET}
       AI_ENCRYPTION_KEY: ${PATCHMON_AI_ENCRYPTION_KEY}
     volumes:
-      - app-data:/data
+      # The image runs as nonroot (65532) and has no /data; a volume on a new path would
+      # belong to root. Its home directory exists and belongs to nonroot, so the volume
+      # takes over that owner.
+      - app-data:/home/nonroot
     networks:
       npm-proxy:
       internal:
@@ -123,12 +126,14 @@ services:
     <<: *hardened
     image: redis:8-alpine
     command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}"]
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD}   # for the healthcheck, redis-cli reads it itself
     volumes:
       - redis-data:/data
     networks:
       - internal
     healthcheck:
-      test: ["CMD-SHELL", "redis-cli --no-auth-warning -a $${REDIS_PASSWORD} ping"]
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]   # redis-cli exits 0 even on auth errors
       interval: 30s
       timeout: 5s
       retries: 3
