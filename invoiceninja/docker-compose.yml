@@ -1,0 +1,276 @@
+# Invoice Ninja – invoices, quotes, payments, expenses and time tracking, with a client portal
+# Upstream: https://github.com/invoiceninja/invoiceninja, https://github.com/invoiceninja/dockerfiles
+# Requires: networks npm-proxy and egress (stack npmplus)
+# Updates: auto
+
+x-required:
+  - ${APP_DOMAIN:?}
+  - ${INVOICENINJA_APP_KEY:?see .env.example}
+  - ${INVOICENINJA_ADMIN_EMAIL:?}
+  - ${INVOICENINJA_ADMIN_PASSWORD:?}
+  - ${DB_PASSWORD:?}
+
+x-base: &base
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+x-hardened: &hardened
+  <<: *base
+  cap_drop:
+    - ALL
+
+services:
+  # PHP-FPM with the queue workers and the scheduler (supervisord). No web server of its own,
+  # web serves the files and passes PHP requests to it
+  app:
+    <<: *hardened
+    image: invoiceninja/invoiceninja-debian:5
+    # Secrets as files (CONVENTIONS § 8): the image's entrypoint only reads plain env vars,
+    # so this reads them from /run/secrets and then hands over to it unchanged
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        export APP_KEY="$$(cat /run/secrets/app_key)"
+        export IN_PASSWORD="$$(cat /run/secrets/admin_password)"
+        export DB_PASSWORD="$$(cat /run/secrets/db_password)"
+        exec /usr/local/bin/init.sh "$$@"
+      - init
+    command: ["supervisord", "-c", "/etc/supervisor/supervisord.conf"]   # the image's own, reset by entrypoint
+    depends_on:
+      mariadb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      TZ: ${TZ:-Europe/Berlin}
+      APP_URL: "https://${APP_DOMAIN}"
+      APP_ENV: production
+      APP_DEBUG: "false"
+      IS_DOCKER: "true"
+      FILESYSTEM_DISK: debian_docker
+      # Behind NPMplus: real client IP and https from X-Forwarded-* only from the npm-proxy subnet
+      TRUSTED_PROXIES: ${NPM_PROXY_NET_PREFIX:-172.30.0}.0/24
+      REQUIRE_HTTPS: "true"
+      # PDFs with the Chrome inside the image
+      PDF_GENERATOR: snappdf
+      # First admin, only used when the database is created (password: secret, see entrypoint)
+      IN_USER_EMAIL: ${INVOICENINJA_ADMIN_EMAIL}
+      # Database
+      DB_CONNECTION: mysql
+      DB_HOST: mariadb
+      DB_PORT: "3306"
+      DB_DATABASE: invoiceninja
+      DB_USERNAME: invoiceninja
+      # Redis: cache, sessions and the job queue
+      CACHE_DRIVER: redis
+      SESSION_DRIVER: redis
+      QUEUE_CONNECTION: redis
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      # Outgoing email: invoices, quotes, reminders, password resets.
+      # Optional secret, so a plain env var (CONVENTIONS § 8)
+      MAIL_MAILER: smtp
+      MAIL_HOST: ${EMAIL_HOST:-}
+      MAIL_PORT: ${EMAIL_PORT:-587}
+      MAIL_USERNAME: ${EMAIL_USERNAME:-}
+      MAIL_PASSWORD: ${EMAIL_PASSWORD:-}
+      MAIL_FROM_ADDRESS: ${EMAIL_FROM:-}
+      MAIL_FROM_NAME: "Invoice Ninja"
+    secrets:
+      - app_key
+      - admin_password
+      - db_password
+    volumes:
+      # Both shared with web (read-only there): it serves the static files and uploads
+      - app-public:/var/www/html/public
+      - app-storage:/var/www/html/storage
+    networks:
+      internal:
+        aliases: [app-internal]   # stack mates address it by this name, see CONVENTIONS § 4
+      egress:   # email, payment gateways (Stripe, PayPal …), images in PDFs via the public domain
+        gw_priority: 1   # default route via egress, internal has no internet
+    healthcheck:   # same as the image's own healthcheck: /health through PHP-FPM
+      test: ["CMD-SHELL", "REMOTE_ADDR=127.0.0.1 REQUEST_URI=/health REQUEST_METHOD=GET SCRIPT_FILENAME=/var/www/html/public/index.php cgi-fcgi -bind -connect 127.0.0.1:9000 | grep '{\"status\":\"ok\",\"message\":\"API is healthy\"}'"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 3m   # database migrations on the first start and after updates
+    cap_add:   # the entrypoint runs as root: fixes ownership of public/ and storage/, then drops to www-data
+      - CHOWN          # chown -R www-data public/ and storage/
+      - DAC_OVERRIDE   # root copies the new public/ into the www-data-owned volume
+      - FOWNER         # chmod on files that belong to www-data
+      - SETUID         # runuser, supervisord and php-fpm switch to www-data
+      - SETGID
+    pids_limit: 500
+    mem_limit: 2g
+
+  # nginx in front of PHP-FPM: serves public/ and the uploads, passes PHP to app
+  web:
+    <<: *hardened
+    image: nginxinc/nginx-unprivileged:stable-alpine   # runs as uid 101, no capabilities needed
+    depends_on:
+      app:
+        condition: service_healthy
+    configs:
+      - source: web-nginx
+        target: /etc/nginx/conf.d/default.conf
+    volumes:
+      - app-public:/var/www/html/public:ro
+      - app-storage:/var/www/html/storage:ro
+    networks:
+      npm-proxy:
+      internal:
+    healthcheck:   # a static file from the shared volume, without PHP
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/favicon.ico"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    pids_limit: 200
+    mem_limit: 128m
+    labels:
+      # Reverse proxy (npmplus-docker-sync)
+      npm.proxy.domains: ${APP_DOMAIN}
+      npm.proxy.port: "8080"
+      npm.proxy.scheme: "http"
+      # Uploads (logos, documents, imports) up to the app's limit of 10 MB
+      npm.proxy.advanced.config: |
+        client_max_body_size 10m;
+      # Monitoring (AutoKuma)
+      kuma.invoiceninja.http.name: "Invoice Ninja"
+      kuma.invoiceninja.http.url: "https://${APP_DOMAIN}/health"
+      kuma.invoiceninja.http.parent_name: "apps"
+      # Dashboard (Homepage)
+      homepage.group: "Apps"
+      homepage.name: "Invoice Ninja"
+      homepage.icon: "invoice-ninja"
+      homepage.href: "https://${APP_DOMAIN}"
+      homepage.description: "Invoicing"
+
+  mariadb:
+    # Image switches users on startup, so no *hardened
+    <<: *base
+    image: mariadb:11.8
+    environment:
+      MARIADB_DATABASE: invoiceninja
+      MARIADB_USER: invoiceninja
+      MARIADB_PASSWORD_FILE: /run/secrets/db_password
+      # Root is never needed: the app user owns its database, healthcheck.sh has its own user
+      MARIADB_RANDOM_ROOT_PASSWORD: "1"
+    secrets:
+      - db_password
+    volumes:
+      - mariadb-data:/var/lib/mysql
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    pids_limit: 200
+    mem_limit: 512m
+
+  redis:
+    <<: *hardened
+    image: redis:8-alpine
+    volumes:
+      - redis-data:/data
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    cap_add:   # entrypoint fixes ownership of /data and drops to user redis
+      - CHOWN
+      - SETUID
+      - SETGID
+    pids_limit: 100
+    mem_limit: 256m
+
+configs:
+  web-nginx:
+    content: |
+      # Based on the upstream config (invoiceninja/dockerfiles, debian/nginx)
+      server {
+          listen 8080 default_server;
+          server_name _;
+          root /var/www/html/public;
+          index index.php;
+          charset utf-8;
+          server_tokens off;
+
+          client_max_body_size 10M;
+          client_body_buffer_size 10M;
+          fastcgi_buffers 32 16k;
+          gzip on;
+          gzip_comp_level 2;
+          gzip_min_length 1M;
+          gzip_proxied any;
+          gzip_types *;
+          # The Flutter web app loads main.dart.mjs as a module, which needs a JavaScript type
+          types { text/javascript mjs; }
+          include /etc/nginx/mime.types;
+
+          add_header X-Frame-Options "SAMEORIGIN";
+          add_header X-Content-Type-Options "nosniff";
+
+          # Resolve app at request time, so a restarted app with a new IP is found again
+          resolver 127.0.0.11 valid=30s ipv6=off;
+          set $$php app-internal:9000;
+
+          location / {
+              try_files $$uri $$uri/ /index.php?$$query_string;
+          }
+
+          location = /favicon.ico { access_log off; log_not_found off; }
+          location = /robots.txt  { access_log off; log_not_found off; }
+
+          error_page 404 /index.php;
+
+          location ~ \.php$$ {
+              fastcgi_pass $$php;
+              fastcgi_param SCRIPT_FILENAME $$realpath_root$$fastcgi_script_name;
+              include fastcgi_params;
+          }
+
+          location ~ /\.(?!well-known).* {
+              deny all;
+          }
+      }
+
+secrets:
+  app_key:
+    environment: INVOICENINJA_APP_KEY
+  admin_password:
+    environment: INVOICENINJA_ADMIN_PASSWORD
+  db_password:
+    environment: DB_PASSWORD
+
+volumes:
+  app-public:
+  app-storage:
+  mariadb-data:
+  redis-data:
+
+networks:
+  npm-proxy:
+    name: ${NPM_PROXY_NETWORK:-npm-proxy}
+    external: true
+  internal:
+    internal: true
+    ipam:
+      config:
+        - subnet: 0.0.0.0/${INTERNAL_NET_SIZE:-28}   # size only, Docker picks a free block (CONVENTIONS § 10)
+  egress:
+    name: ${EGRESS_NETWORK:-egress}
+    external: true

@@ -50,7 +50,7 @@ Per stack: each stack can set its own value.
 
 | Variable | Req. | Default | Description | Used in |
 |---|---|---|---|---|
-| `INTERNAL_NET_SIZE` | – | `28` | Size of the stack's `internal` network as prefix length (`28` = up to 13 containers, `27` = 29). Docker picks a free block of that size (needs Docker 29, see CONVENTIONS § 10) | authentik, dockhand, hastebin, llama-swap (qwen-proxy), mealie, nextcloud, paperless, patchmon, semaphore, sillytavern, tandoor, uptime-kuma, wazuh, website |
+| `INTERNAL_NET_SIZE` | – | `28` | Size of the stack's `internal` network as prefix length (`28` = up to 13 containers, `27` = 29). Docker picks a free block of that size (needs Docker 29, see CONVENTIONS § 10) | authentik, dockhand, hastebin, llama-swap (qwen-proxy), invoiceninja, mealie, nextcloud, paperless, patchmon, semaphore, sillytavern, tandoor, uptime-kuma, wazuh, website |
 | `EGRESS_NET_SIZE` | – | `28` | Size of the stack-local `egress` network of `influxdb/docker-compose.telegraf.yml` (hosts without `npmplus`) | influxdb |
 
 ## NetBird (remote hosts)
@@ -67,7 +67,7 @@ Per stack: each stack can set its own value.
 
 | Variable | Req. | Default | Description | Used in |
 |---|---|---|---|---|
-| `DB_PASSWORD` | ✅ | – | Password of the stack's own database. Generate: `openssl rand -hex 32` | authentik, dockhand, nextcloud, paperless, mealie, tandoor, semaphore, patchmon |
+| `DB_PASSWORD` | ✅ | – | Password of the stack's own database. Generate: `openssl rand -hex 32` | authentik, dockhand, nextcloud, paperless, mealie, tandoor, semaphore, patchmon, invoiceninja |
 | `REDIS_PASSWORD` | ✅ | – | Password of the stack's own Redis. Generate: `openssl rand -hex 32` | patchmon |
 | `DB_ROOT_PASSWORD` | ✅ | – | Root password of the database, only for images that need one. Generate: `openssl rand -hex 32` | nextcloud |
 | `DIRECTUS_DB_PASSWORD` | ✅ | – | Database password of Directus (stacks with more than one database use `<APP>_DB_PASSWORD`) | website |
@@ -79,11 +79,11 @@ DB name and DB user are not variables. They are hard-coded in the compose file (
 
 | Variable | Req. | Default | Description | Used in |
 |---|---|---|---|---|
-| `EMAIL_HOST` | ◐ if the app should send email | – | SMTP server | authentik, vaultwarden, mealie, tandoor, gitlab, website |
-| `EMAIL_PORT` | – | `587` | SMTP port. 587 = STARTTLS, which every stack uses | authentik, vaultwarden, mealie, tandoor, gitlab, website |
-| `EMAIL_USERNAME` | – | – | SMTP login | authentik, vaultwarden, mealie, tandoor, gitlab, website |
-| `EMAIL_PASSWORD` | – | – | SMTP password | authentik, vaultwarden, mealie, tandoor, gitlab, website |
-| `EMAIL_FROM` | – | – | Sender address, e.g. `Authentik <auth@example.com>` | authentik, vaultwarden, mealie, tandoor, gitlab, website |
+| `EMAIL_HOST` | ◐ if the app should send email | – | SMTP server | authentik, vaultwarden, mealie, tandoor, gitlab, website, invoiceninja |
+| `EMAIL_PORT` | – | `587` | SMTP port. 587 = STARTTLS, which every stack uses | authentik, vaultwarden, mealie, tandoor, gitlab, website, invoiceninja |
+| `EMAIL_USERNAME` | – | – | SMTP login | authentik, vaultwarden, mealie, tandoor, gitlab, website, invoiceninja |
+| `EMAIL_PASSWORD` | – | – | SMTP password | authentik, vaultwarden, mealie, tandoor, gitlab, website, invoiceninja |
+| `EMAIL_FROM` | – | – | Sender address, e.g. `Authentik <auth@example.com>` | authentik, vaultwarden, mealie, tandoor, gitlab, website, invoiceninja |
 
 ## Shared services
 
@@ -222,13 +222,16 @@ Accounts an automation tool uses to log into an app. Pattern: `<APP>_SERVICE_USE
 | `FIRESHARE_TRANSCODING` | – | `false` | Extra 480p/720p/1080p copies of every video (CPU-heavy) | fireshare |
 | `FIRESHARE_WEBHOOK_URL` | – | – | Webhook for new clips, e.g. `https://<gotify>/message?token=<app token>`. Only together with the payload | fireshare |
 | `FIRESHARE_WEBHOOK_PAYLOAD` | – | – | JSON body with placeholders like `[[video_url]]`; Gotify example in `.env.example`. Only together with the URL | fireshare |
+| `INVOICENINJA_APP_KEY` | ✅ | – | Encryption key of the app (Laravel `APP_KEY`). Never change it after setup. Generate: `echo "base64:$(openssl rand -base64 32)"` | invoiceninja |
+| `INVOICENINJA_ADMIN_EMAIL` | ✅ | – | Email (login) of the first admin, created on the first start | invoiceninja |
+| `INVOICENINJA_ADMIN_PASSWORD` | ✅ | – | Password of the first admin, only used on the first start, but must stay set | invoiceninja |
 
 ## Infrastructure (`npmplus` and `remote-host`)
 
 | Variable | Req. | Default | Description |
 |---|---|---|---|
 | `DOCKER_GID` | ✅ | – | Group ID of the Docker socket on the host: `ls -ln /var/run/docker.sock`. Also used by `remote-host` and `influxdb/docker-compose.telegraf.yml`, which bring their own socket proxy |
-| `NPM_PROXY_NET_PREFIX` | – | `172.30.0` | First three octets of the `npm-proxy` subnet. Change only if it collides. Also used by `gitlab`, `patchmon` and `gotify` (trusted proxy) |
+| `NPM_PROXY_NET_PREFIX` | – | `172.30.0` | First three octets of the `npm-proxy` subnet. Change only if it collides. Also used by `gitlab`, `patchmon`, `gotify` and `invoiceninja` (trusted proxy) |
 | `NPM_PROXY_BRIDGE` | – | `br-npm` | Name of the Linux bridge of `npm-proxy` (used by `firewall`, max. 15 characters) |
 | `SOCKET_PROXY_NET_PREFIX` | – | `172.31.0` | First three octets of the `socket-proxy` subnet. Also used by the Beszel `agent` variant, which runs in the host network and has to reach the socket proxy by IP |
 | `SOCKET_PROXY_BRIDGE` | – | `br-sockprx` | Name of the Linux bridge of `socket-proxy` (max. 15 characters) |
