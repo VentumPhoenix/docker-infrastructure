@@ -51,7 +51,7 @@ Per stack: each stack can set its own value.
 
 | Variable | Req. | Default | Description | Used in |
 |---|---|---|---|---|
-| `INTERNAL_NET_SIZE` | – | `28` | Size of the stack's `internal` network as prefix length (`28` = up to 13 containers, `27` = 29). Docker picks a free block of that size (needs Docker 29, see CONVENTIONS § 10) | authentik, dockhand, hastebin, llama-swap (qwen-proxy), invoiceninja, mealie, nextcloud, paperless, patchmon, semaphore, sillytavern, tandoor, uptime-kuma, wazuh, website |
+| `INTERNAL_NET_SIZE` | – | `28` | Size of the stack's `internal` network as prefix length (`28` = up to 13 containers, `27` = 29). Docker picks a free block of that size (needs Docker 29, see CONVENTIONS § 10) | authentik, dockhand, hastebin, llama-swap (qwen-proxy), invoiceninja, mealie, nextcloud, paperless, patchmon, semaphore, sillytavern (vpn), tandoor, uptime-kuma, wazuh, website |
 | `EGRESS_NET_SIZE` | – | `28` | Size of the stack-local `egress` network of `influxdb/docker-compose.telegraf.yml` (hosts without `npmplus`) | influxdb |
 
 ## NetBird (remote hosts)
@@ -138,9 +138,10 @@ Accounts an automation tool uses to log into an app. Pattern: `<APP>_SERVICE_USE
 
 | Variable | Req. | Default | Description | Used in |
 |---|---|---|---|---|
-| `VPN_WIREGUARD_PRIVATE_KEY` | ✅ | – | WireGuard private key from the VPN provider | sillytavern |
+| `VPN_WIREGUARD_PRIVATE_KEY` | ◐ variant `vpn` | – | WireGuard private key from the VPN provider | sillytavern |
 | `VPN_SERVICE_PROVIDER` | – | `protonvpn` | VPN provider, see the Gluetun docs | sillytavern |
 | `VPN_SERVER_COUNTRIES` | – | (any) | Countries of the VPN servers, comma-separated | sillytavern |
+| `VPN_BYPASS` | – | `'["localhost","127.0.0.1"]'` | Hosts reached directly instead of through the VPN (e.g. LLM servers in the LAN), JSON array of exact host names or IPs | sillytavern |
 
 ## App-specific
 

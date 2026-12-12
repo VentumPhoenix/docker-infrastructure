@@ -140,6 +140,7 @@ Standard features:
 | pretix | `pretix` | `website` stack: bookings, tickets and shop |
 | RDP | `rdp` | `patchmon` stack: in-browser RDP for Windows hosts via guacd |
 | OIDC login | `oidc` | `gotify` stack: login via Authentik (OIDC), with `egress` for the token exchange and the client secret as a file |
+| VPN | `vpn` | `sillytavern` stack: outgoing requests through a WireGuard VPN (Gluetun) |
 
 New features get a short, lowercase name and are added to this table.
 

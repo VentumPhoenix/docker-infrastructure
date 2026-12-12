@@ -1,11 +1,10 @@
-# SillyTavern – chat frontend for LLMs, outgoing API requests through a VPN (Gluetun)
-# Upstream: https://github.com/SillyTavern/SillyTavern, https://github.com/qdm12/gluetun
-# Requires: networks npm-proxy, egress and egress-lan (stack npmplus, variant authentik)
+# SillyTavern – chat frontend for LLMs
+# Upstream: https://github.com/SillyTavern/SillyTavern
+# Requires: networks npm-proxy and egress-lan (stack npmplus, variant authentik)
 # Updates: auto
 
 x-required:
   - ${APP_DOMAIN:?}
-  - ${VPN_WIREGUARD_PRIVATE_KEY:?}
 
 x-base: &base
   restart: unless-stopped
@@ -24,9 +23,6 @@ services:
   app:
     <<: *hardened
     image: ghcr.io/sillytavern/sillytavern:latest
-    depends_on:
-      vpn:
-        condition: service_healthy
     environment:
       TZ: ${TZ:-Europe/Berlin}
       NODE_ENV: production
@@ -42,8 +38,7 @@ services:
     #  - "llm-server:10.0.0.20"
     networks:
       npm-proxy:
-      internal:
-      egress-lan:   # LLM server in the LAN / NetBird
+      egress-lan:   # cloud APIs, and LLM servers in the LAN / NetBird
         gw_priority: 1   # default route via egress, npm-proxy has no internet
     healthcheck:
       test: ["CMD", "node", "src/healthcheck.js"]
@@ -77,41 +72,6 @@ services:
       homepage.href: "https://${APP_DOMAIN}"
       homepage.description: "LLM chat"
 
-  # HTTP proxy through the VPN on vpn:8888, set as request proxy in SillyTavern's config.yaml
-  vpn:
-    # Needs NET_ADMIN and /dev/net/tun for the tunnel, so no *hardened
-    <<: *base
-    image: qmcgaw/gluetun:latest
-    environment:
-      TZ: ${TZ:-Europe/Berlin}
-      VPN_SERVICE_PROVIDER: ${VPN_SERVICE_PROVIDER:-protonvpn}
-      VPN_TYPE: wireguard
-      SERVER_COUNTRIES: ${VPN_SERVER_COUNTRIES:-}
-      HTTPPROXY: "on"
-      HTTPPROXY_LISTENING_ADDRESS: ":8888"
-    secrets:
-      - wireguard_private_key   # Gluetun reads /run/secrets/wireguard_private_key by itself
-    devices:
-      - /dev/net/tun:/dev/net/tun
-    networks:
-      internal:
-      egress:   # VPN tunnel
-        gw_priority: 1   # default route via egress, npm-proxy has no internet
-    healthcheck:   # same as the image's own healthcheck: is the tunnel up?
-      test: ["CMD", "/gluetun-entrypoint", "healthcheck"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 30s
-    cap_add:
-      - NET_ADMIN   # creates the tunnel and its firewall rules
-    pids_limit: 100
-    mem_limit: 256m
-
-secrets:
-  wireguard_private_key:
-    environment: VPN_WIREGUARD_PRIVATE_KEY
-
 volumes:
   app-config:
   app-data:
@@ -121,14 +81,6 @@ volumes:
 networks:
   npm-proxy:
     name: ${NPM_PROXY_NETWORK:-npm-proxy}
-    external: true
-  internal:
-    internal: true
-    ipam:
-      config:
-        - subnet: 0.0.0.0/${INTERNAL_NET_SIZE:-28}   # size only, Docker picks a free block (CONVENTIONS § 10)
-  egress:
-    name: ${EGRESS_NETWORK:-egress}
     external: true
   egress-lan:
     name: ${EGRESS_LAN_NETWORK:-egress-lan}
