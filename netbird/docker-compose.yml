@@ -159,6 +159,14 @@ configs:
             - "https://${APP_DOMAIN}/nb-silent-auth"
           cliRedirectURIs:
             - "http://localhost:53000/"
+        # Real client IP from X-Forwarded-For only from NPMplus (fixed IP .2 in npm-proxy).
+        # Empty trustedPeers would trust the header from every client. CIDR only, NetBird
+        # silently drops a bare IP
+        reverseProxy:
+          trustedHTTPProxies:
+            - "${NPM_PROXY_NET_PREFIX:-172.30.0}.2/32"
+          trustedPeers:
+            - "${NPM_PROXY_NET_PREFIX:-172.30.0}.2/32"
         store:
           engine: "sqlite"
           encryptionKey: "${NETBIRD_STORE_ENCRYPTION_KEY}"
