@@ -295,6 +295,9 @@ services:
         fi
         echo "using $$IPT"
         TAG="npmplus-stack"
+        # Foreign rules allowed above ours (extended regex on "iptables -S" lines). Default:
+        # mailcow's jump, its netfilter insists on position 1 in INPUT and only blocks banned IPs
+        TOLERATE='${FIREWALL_TOLERATED_RULES--j MAILCOW}'
         D=/run/fw
         mkdir -p $$D
         rm -f $$D/status $$D/heartbeat $$D/canon
@@ -386,6 +389,8 @@ services:
             mine=$$(grep -- "^-A $$c " $$D/canon)
             k=$$(echo "$$mine" | grep -c .)
             n=$$((n + $$(echo "$$cur" | grep -c -- "--comment $$TAG")))
+            # Tolerated foreign rules don't count, wherever they sit
+            cur=$$(echo "$$cur" | awk -v t="$$TOLERATE" -v tag="--comment $$TAG" 't == "" || index($$0, tag) || $$0 !~ t')
             [ "$$(echo "$$cur" | head -n "$$k")" = "$$mine" ] || ontop=0
           done
           if [ "$$n" -ne "$$WANT" ] || [ "$$ontop" -ne 1 ]; then
