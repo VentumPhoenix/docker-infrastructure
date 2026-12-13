@@ -37,12 +37,7 @@ Central host (NetBird 100.64.0.1)                Remote host (NetBird 100.64.0.2
 
 1. **NPMplus admin API via NetBird:** in `npmplus/docker-compose.yml`, enable the commented port `"${NETBIRD_IP}:81:81"` and set `NETBIRD_IP` (the central host's NetBird IP) in its `.env`. The remote syncs talk to NPMplus there.
 2. **Uptime Kuma:** add the remote socket proxy to `KUMA_REMOTE_DOCKER_HOSTS`, e.g. `;tcp://100.64.0.2:2375` (see `uptime-kuma/.env.example`).
-3. **Homepage:** add the remote host to `configs.app-docker` in `homepage/docker-compose.yml`:
-   ```yaml
-   vps1:
-     host: 100.64.0.2
-     port: 2375
-   ```
+3. **Homepage:** add the remote socket proxy to `HOMEPAGE_REMOTE_DOCKER_HOSTS`, e.g. `, vps1: {host: 100.64.0.2, port: 2375}` (see `homepage/.env.example`).
 
 ### In NetBird
 

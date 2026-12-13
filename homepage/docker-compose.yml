@@ -96,10 +96,10 @@ services:
 
 configs:
   app-docker:
+    # One line in YAML flow style, so HOMEPAGE_REMOTE_DOCKER_HOSTS can append the socket
+    # proxies of remote hosts (stack remote-host), each entry starting with a comma
     content: |
-      my-docker:
-        host: ${SOCKET_PROXY_HOST:-socket-proxy}
-        port: ${SOCKET_PROXY_PORT:-2375}
+      {my-docker: {host: ${SOCKET_PROXY_HOST:-socket-proxy}, port: ${SOCKET_PROXY_PORT:-2375}}${HOMEPAGE_REMOTE_DOCKER_HOSTS:-}}
 
 volumes:
   app-config:
