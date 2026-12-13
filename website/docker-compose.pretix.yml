@@ -166,12 +166,14 @@ services:
       kuma.website-cms.http.url: "https://${DIRECTUS_DOMAIN}/server/health"
       kuma.website-cms.http.parent_name: "apps"
 
-  # Pretix: bookings and shop, web + task worker in one container
+  # Pretix: bookings and shop, web part (nginx + gunicorn). Tasks run in pretix-worker:
+  # in the mode "all", celery would start one process per host CPU, with no way to limit it
   pretix:
-    # Hardening untested with the pretix image
+    # The image's entrypoint starts supervisord (nginx on port 80, gunicorn) via sudo,
+    # so no *hardened and no no-new-privileges (see security_opt)
     <<: *base
     image: pretix/standalone:stable
-    command: ["all"]
+    command: ["web"]
     depends_on:
       pretix-postgres:
         condition: service_healthy
@@ -179,6 +181,9 @@ services:
         condition: service_healthy
     environment:
       <<: *pretix-environment
+      # gunicorn processes, ~200–250 MB each (raise mem_limit with them). The image's default
+      # is 2 per host CPU, which doesn't fit the memory limit on a host with many cores
+      NUM_WORKERS: ${PRETIX_WEB_WORKERS:-2}
     secrets:
       - pretix_db_password
     volumes:
@@ -194,7 +199,10 @@ services:
       timeout: 10s
       retries: 3
       start_period: 2m
-    pids_limit: 500
+    # Overrides the anchor: no-new-privileges blocks sudo ("prevents sudo from running as root"),
+    # pretix would exit after the migrations and restart in a loop
+    security_opt: []
+    pids_limit: 300
     mem_limit: 1g
     labels:
       # Reverse proxy (npmplus-docker-sync)
@@ -205,6 +213,35 @@ services:
       kuma.website-pretix.http.name: "Website bookings"
       kuma.website-pretix.http.url: "https://${PRETIX_DOMAIN}/healthcheck/"
       kuma.website-pretix.http.parent_name: "apps"
+
+  # Pretix: background tasks (emails, PDF tickets and invoices, exports), a fixed number
+  # of celery processes instead of one per host CPU
+  pretix-worker:
+    <<: *base
+    image: pretix/standalone:stable
+    command: ["taskworker", "--concurrency", "${PRETIX_TASK_WORKERS:-2}"]
+    depends_on:
+      pretix:
+        condition: service_healthy
+    environment:
+      <<: *pretix-environment
+      AUTOMIGRATE: skip   # migrations are done by the pretix container
+    secrets:
+      - pretix_db_password
+    volumes:
+      - pretix-data:/data
+    networks:
+      internal:
+      egress:   # email, payment providers
+        gw_priority: 1   # default route via egress
+    healthcheck:   # the worker answers a ping through redis (same settings as the image's entrypoint)
+      test: ["CMD-SHELL", "cd /pretix/src && DJANGO_SETTINGS_MODULE=production_settings DATA_DIR=/data/ celery -A pretix.celery_app inspect ping -d celery@$$HOSTNAME --timeout 10 >/dev/null"]
+      interval: 60s
+      timeout: 30s
+      retries: 3
+      start_period: 1m
+    pids_limit: 200
+    mem_limit: 1g   # PDF generation can peak
 
   # Pretix: periodic tasks (waiting lists, expiring reservations, …) every 2 minutes.
   # Same image instead of Ofelia, so no Docker socket is needed.
