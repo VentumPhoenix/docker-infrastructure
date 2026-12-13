@@ -90,7 +90,7 @@ DB name and DB user are not variables. They are hard-coded in the compose file (
 
 | Variable | Req. | Default | Description | Used in |
 |---|---|---|---|---|
-| `AUTHENTIK_URL` | ◐ variant `authentik` / OIDC apps | – | Full URL of Authentik including scheme and port, e.g. `https://auth.example.com:443`. Used by NPMplus for forward auth and by apps for OIDC | npmplus, rdpgw, grafana |
+| `AUTHENTIK_URL` | ◐ variant `authentik` / OIDC apps | – | Full URL of Authentik including scheme and port, e.g. `https://auth.example.com:443`. Used by NPMplus for forward auth and by apps for OIDC | npmplus, grafana |
 
 ## Login via Authentik (OIDC)
 
@@ -98,9 +98,9 @@ OIDC client of an app at Authentik. Pattern: `<APP>_OIDC_CLIENT_ID` / `<APP>_OID
 
 | Variable | Req. | Default | Description | Used in |
 |---|---|---|---|---|
+| `RDPGW_OIDC_ISSUER` | ✅ | – | Issuer exactly as Authentik shows it ("OpenID Configuration Issuer"), e.g. `https://auth.example.com/application/o/rdpgw/` | rdpgw |
 | `RDPGW_OIDC_CLIENT_ID` | ✅ | – | Client ID of the Authentik provider | rdpgw |
 | `RDPGW_OIDC_CLIENT_SECRET` | ✅ | – | Client secret of the Authentik provider | rdpgw |
-| `RDPGW_OIDC_SLUG` | – | `rdpgw` | Slug of the application in Authentik | rdpgw |
 | `GRAFANA_OIDC_ENABLED` | – | `false` | Enable login via Authentik | grafana |
 | `GRAFANA_OIDC_CLIENT_ID` | ◐ if enabled | – | Client ID of the Authentik provider | grafana |
 | `GRAFANA_OIDC_CLIENT_SECRET` | ◐ if enabled | – | Client secret of the Authentik provider | grafana |
@@ -155,6 +155,7 @@ Accounts an automation tool uses to log into an app. Pattern: `<APP>_SERVICE_USE
 | `BESZEL_AGENT_KEY` | ◐ variant `agent`, profile `beszel` | – | Public key of the hub, shown in the Beszel UI when adding a system | beszel, remote-host |
 | `BESZEL_AGENT_TOKEN` | ◐ variant `agent`, profile `beszel` | – | Registration token from the Beszel UI | beszel, remote-host |
 | `DOCKHAND_STACKS_DIR` | – | `/opt/stacks` | Folder on the host with the stack folders Dockhand deploys | dockhand |
+| `RDPGW_HOSTS` | ✅ | – | RDP hosts the gateway may connect to, separated by spaces (no commas) with port, e.g. `desktop-pc:3389 10.0.0.20:3389` | rdpgw |
 | `RDPGW_SESSION_KEY` | ✅ | – | Session key, exactly 32 characters. Generate: `openssl rand -hex 16` | rdpgw |
 | `RDPGW_SESSION_ENCRYPTION_KEY` | ✅ | – | Session encryption key, 32 characters, different from the others | rdpgw |
 | `RDPGW_PAA_TOKEN_SIGNING_KEY` | ✅ | – | Signing key for gateway tokens, 32 characters, different from the others | rdpgw |

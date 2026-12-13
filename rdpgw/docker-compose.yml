@@ -5,7 +5,8 @@
 
 x-required:
   - ${APP_DOMAIN:?}
-  - ${AUTHENTIK_URL:?e.g. https://auth.example.com:443}
+  - ${RDPGW_HOSTS:?allowed RDP hosts, separated by spaces (no commas), e.g. desktop-pc:3389}
+  - ${RDPGW_OIDC_ISSUER:?copy "OpenID Configuration Issuer" from the Authentik provider}
   - ${RDPGW_OIDC_CLIENT_ID:?from the Authentik provider}
   - ${RDPGW_OIDC_CLIENT_SECRET:?from the Authentik provider}
   - ${RDPGW_SESSION_KEY:?openssl rand -hex 16}
@@ -34,12 +35,14 @@ services:
       TZ: ${TZ:-Europe/Berlin}
       RDPGW_SERVER__GATEWAY_ADDRESS: ${APP_DOMAIN}
       # Plain env vars for all keys below: RDPGW only reads its config from env/file (CONVENTIONS § 8 fallback)
-      # Which RDP hosts may be reached, see README
+      # The client picks the host (?host=…), but only one from this list, compared exactly
+      # (name and port). rdpgw doesn't start with an empty list. Separated by spaces, no commas, see README
       RDPGW_SERVER__HOST_SELECTION: unsigned
-      # Optional: restrict to a fixed list of hosts
-      #RDPGW_SERVER__HOSTS: "desktop-pc:3389"
-      # Login via Authentik (OIDC)
-      RDPGW_OPEN_ID__PROVIDER_URL: "${AUTHENTIK_URL}/application/o/${RDPGW_OIDC_SLUG:-rdpgw}/"
+      RDPGW_SERVER__HOSTS: ${RDPGW_HOSTS}
+      # Login via Authentik (OIDC). rdpgw compares the issuer character by character and
+      # doesn't start if it differs, so it's copied from Authentik instead of built from
+      # AUTHENTIK_URL (whose :443 Authentik doesn't put in the issuer)
+      RDPGW_OPEN_ID__PROVIDER_URL: ${RDPGW_OIDC_ISSUER}
       RDPGW_OPEN_ID__CLIENT_ID: ${RDPGW_OIDC_CLIENT_ID}
       RDPGW_OPEN_ID__CLIENT_SECRET: ${RDPGW_OIDC_CLIENT_SECRET}
       RDPGW_CLIENT__USERNAME_TEMPLATE: "{{ username }}"
