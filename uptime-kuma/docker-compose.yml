@@ -74,6 +74,10 @@ services:
       AUTOKUMA__KUMA__PASSWORD: ${KUMA_SERVICE_PASSWORD}
       # Local socket proxy, plus the socket proxies of remote hosts (stack remote-host), separated by ;
       AUTOKUMA__DOCKER__HOSTS: "tcp://${SOCKET_PROXY_HOST:-socket-proxy}:${SOCKET_PROXY_PORT:-2375}${KUMA_REMOTE_DOCKER_HOSTS:-}"
+      # Defaults for every monitor AutoKuma creates, a kuma.* label on a monitor still wins.
+      # 2 retries: down (and a notification) only on the 3rd failed check in a row
+      AUTOKUMA__DEFAULT_SETTINGS: |-
+        *.max_retries: ${KUMA_MAX_RETRIES:-2}
     volumes:
       - autokuma-data:/data
     networks:
