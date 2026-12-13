@@ -39,6 +39,9 @@ services:
       TZ: ${TZ:-Europe/Berlin}
       OVERWRITEPROTOCOL: https
       OVERWRITECLIURL: "https://${APP_DOMAIN}"
+      # X-Forwarded-For only from npm-proxy, where only NPMplus (or a remote host's gateway) can
+      # connect to apps, so Nextcloud sees the real client IP (brute-force protection, logs)
+      TRUSTED_PROXIES: "${NPM_PROXY_NET_PREFIX:-172.30.0}.0/24"
       # Database
       MYSQL_HOST: mariadb
       MYSQL_DATABASE: nextcloud
