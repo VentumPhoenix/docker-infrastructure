@@ -25,7 +25,8 @@ Self-hosted WireGuard mesh VPN. Peers connect directly to each other, the server
 - **STUN (exception):** UDP 3478 is published directly, because UDP can't go through the reverse proxy.
 - **Secrets:** `NETBIRD_AUTH_SECRET` and `NETBIRD_STORE_ENCRYPTION_KEY` end up in the inline `config.yaml` (a file in the container), not in environment variables.
 - **Real client IP:** `reverseProxy` trusts `X-Forwarded-For` only from NPMplus (`<NPM_PROXY_NET_PREFIX>.2/32`), for the HTTP API (`trustedHTTPProxies`) and gRPC (`trustedPeers`). Left empty, `trustedPeers` would trust the header from every client, and NetBird warns about it at start. Entries must be CIDRs; NetBird drops a bare IP without a message.
-- **Healthcheck:** the server's `/health` also dials its own relay via the public domain (`rels://<APP_DOMAIN>:443`), from `egress` through NPMplus (hairpin, CONVENTIONS § 10). If that path is blocked, the container is `unhealthy` and logs `failed to dial WebSocket listener`, even though clients connect fine.
+- **Healthcheck:** the server's `/health` dials its own relay via the public domain (`rels://<APP_DOMAIN>:443`), from `egress` through NPMplus (hairpin, CONVENTIONS § 10). If that path is blocked, the container is `unhealthy` and logs `failed to dial WebSocket listener`, even though clients connect fine.
+- **`/health` always answers 503:** the combined server serves the relay through the management port and never registers a relay listener, so `/health` reports `"listeners": null` and `unhealthy` on every setup (upstream PR [#8367](https://github.com/netbirdio/netbird/pull/8367), open). The healthcheck therefore only checks `"certificate_valid":true`, which the endpoint reports when the dial above worked. It keeps working once the fix is released.
 
 ### Migrating from an existing setup
 

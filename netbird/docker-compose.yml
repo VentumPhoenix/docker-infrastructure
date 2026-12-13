@@ -122,8 +122,11 @@ services:
           - netbird-server   # unique name, NPMplus addresses the server by it
       egress:   # GeoLite updates, external identity providers
         gw_priority: 1   # default route via egress, npm-proxy has no internet
-    healthcheck:   # no curl/wget in the image -> bash /dev/tcp against the health endpoint
-      test: ["CMD", "bash", "-c", 'exec 3<>/dev/tcp/127.0.0.1/9000 && printf "GET /health HTTP/1.0\r\n\r\n" >&3 && grep -q " 200 " <&3']
+    # No curl/wget in the image -> bash /dev/tcp against the health endpoint. It always answers
+    # 503 in the combined server ("listeners": null, upstream PR #8367), so the check reads
+    # certificate_valid: true only if the server reached its own relay via the public domain
+    healthcheck:
+      test: ["CMD", "bash", "-c", 'exec 3<>/dev/tcp/127.0.0.1/9000 && printf "GET /health HTTP/1.0\r\n\r\n" >&3 && grep -q "\"certificate_valid\":true" <&3']
       interval: 30s
       timeout: 5s
       retries: 3
