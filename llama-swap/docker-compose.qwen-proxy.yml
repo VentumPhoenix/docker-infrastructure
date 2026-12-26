@@ -315,15 +315,6 @@ configs:
           --threads 4
           --jinja
 
-        # roleplay: no --jinja on purpose – SillyTavern builds the prompt itself in
-        # text completion mode, llama.cpp must not apply a chat template
-        rp_base: >
-          llama-server
-          --port $${PORT}
-          --no-webui
-          --flash-attn on
-          --threads 4
-
       models:
         # the key under models is the model id in API requests, the aliases work too
         moe:
