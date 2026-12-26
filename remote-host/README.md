@@ -62,6 +62,7 @@ Nothing, as long as the two hosts can reach each other (NetBird's default policy
 - **Subnet:** `npm-proxy` uses the same default subnet as on the central host, because only the gateway on this host talks to it. Change `NPM_PROXY_NET_PREFIX` only if it collides with another network on this host.
 - **Internet at start:** the gateway and the firewall install their tools with `apk` on every start and retry until it works.
 - **Other firewalls on this host:** like on the central host, the firewall reapplies its rules when a foreign rule sits above them, except rules matching `FIREWALL_TOLERATED_RULES` (default mailcow's `-j MAILCOW`). See "Other firewalls on the host" in the [npmplus README](../npmplus/README.md).
+- **mailcow on this host:** the firewall protects it the same way as on the central host, see "mailcow on the same host" in the [npmplus README](../npmplus/README.md).
 - **Shared NPMplus:** the sync only touches its own proxy hosts (`SYNC_INSTANCE_ID`), never deletes orphans and never adopts hand-made hosts.
 - **Socket proxy via NetBird:** AutoKuma and Homepage of the central host read the labels of this host through it. It's read-only, but `containers/<name>/json` also returns environment variables, the same as on the central host.
 - **Secrets as files:** Hawser token, Beszel key/token and the NPMplus password reach the containers via `/run/secrets`.

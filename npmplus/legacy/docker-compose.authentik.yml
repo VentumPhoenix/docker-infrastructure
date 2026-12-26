@@ -189,7 +189,12 @@ services:
   #                 except DNS and the own domains via NPMplus (hairpin, 80/443)
   #   egress-lan:   internet, LAN, NetBird and host, but no link-local (cloud metadata)
   #   egress, egress-lan: containers can't reach each other, not even with an allowed port
-  # Rules live in DOCKER-USER (forwarded traffic) and INPUT (traffic to the host).
+  #   mailcow:      connections from Docker networks into mailcow's network keep their real
+  #                 source IP. Docker would masquerade them to mailcow's gateway, which mailcow
+  #                 trusts: they could send mail without a password. egress reaches mailcow
+  #                 only via its published mail ports (FIREWALL_MAILCOW_PORTS)
+  # Rules live in DOCKER-USER (forwarded traffic), INPUT (traffic to the host) and, for
+  # mailcow, nat POSTROUTING.
   # A missing rule means blocked (fail-closed). The healthcheck verifies everything.
   firewall:
     # Needs NET_ADMIN in the host network, so no *hardened
@@ -219,8 +224,10 @@ services:
 
         # Desired rules: "<chain> <rule>". Each one is inserted at the top of its chain,
         # so per chain the FIRST line ends up LAST: every DROP must stay above its ACCEPTs.
-        CHAINS="DOCKER-USER INPUT"
+        # "nat:<chain>" is a chain of the nat table, all others are in the filter table
+        CHAINS="DOCKER-USER INPUT nat:POSTROUTING"
         cat > $$D/rules <<'EOF'
+        nat:POSTROUTING -d ${MAILCOW_IPV4_NETWORK:-172.22.1}.0/24 ! -s ${MAILCOW_IPV4_NETWORK:-172.22.1}.0/24 -m addrtype ! --src-type LOCAL -j RETURN
         DOCKER-USER -i ${NPM_PROXY_BRIDGE:-br-npm} ! -o ${NPM_PROXY_BRIDGE:-br-npm} -j DROP
         DOCKER-USER -i ${NPM_PROXY_BRIDGE:-br-npm} ! -o ${NPM_PROXY_BRIDGE:-br-npm} -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
         DOCKER-USER -i ${NPM_PROXY_BRIDGE:-br-npm} ! -o ${NPM_PROXY_BRIDGE:-br-npm} -s ${NPM_PROXY_NET_PREFIX:-172.30.0}.2 -j ACCEPT
@@ -244,11 +251,14 @@ services:
         DOCKER-USER -i ${EGRESS_BRIDGE:-br-egress} -p udp --dport 53 -j RETURN
         DOCKER-USER -i ${EGRESS_BRIDGE:-br-egress} -o ${NPM_PROXY_BRIDGE:-br-npm} -d ${NPM_PROXY_NET_PREFIX:-172.30.0}.2 -p udp --dport 443 -j ACCEPT
         DOCKER-USER -i ${EGRESS_BRIDGE:-br-egress} -o ${NPM_PROXY_BRIDGE:-br-npm} -d ${NPM_PROXY_NET_PREFIX:-172.30.0}.2 -p tcp -m multiport --dports 80,443 -j ACCEPT
+        DOCKER-USER -i ${EGRESS_BRIDGE:-br-egress} -d ${MAILCOW_IPV4_NETWORK:-172.22.1}.0/24 -p tcp -m multiport --dports ${FIREWALL_MAILCOW_PORTS:-465,587,993} -m conntrack --ctstate DNAT -j ACCEPT
         DOCKER-USER -i ${EGRESS_BRIDGE:-br-egress} -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+        DOCKER-USER -i ${EGRESS_BRIDGE:-br-egress} -d ${MAILCOW_IPV4_NETWORK:-172.22.1}.0/24 -m conntrack --ctstate SNAT -j DROP
         DOCKER-USER -i ${EGRESS_BRIDGE:-br-egress} -o ${EGRESS_BRIDGE:-br-egress} -j DROP
         DOCKER-USER -i ${EGRESS_LAN_BRIDGE:-br-egress-lan} -d 169.254.0.0/16 -j DROP
         DOCKER-USER -i ${EGRESS_LAN_BRIDGE:-br-egress-lan} -o ${NPM_PROXY_BRIDGE:-br-npm} -d ${NPM_PROXY_NET_PREFIX:-172.30.0}.2 -p udp --dport 443 -j ACCEPT
         DOCKER-USER -i ${EGRESS_LAN_BRIDGE:-br-egress-lan} -o ${NPM_PROXY_BRIDGE:-br-npm} -d ${NPM_PROXY_NET_PREFIX:-172.30.0}.2 -p tcp -m multiport --dports 80,443 -j ACCEPT
+        DOCKER-USER -i ${EGRESS_LAN_BRIDGE:-br-egress-lan} -d ${MAILCOW_IPV4_NETWORK:-172.22.1}.0/24 -m conntrack --ctstate SNAT -j DROP
         DOCKER-USER -i ${EGRESS_LAN_BRIDGE:-br-egress-lan} -o ${EGRESS_LAN_BRIDGE:-br-egress-lan} -j DROP
         INPUT -i ${EGRESS_BRIDGE:-br-egress} -j DROP
         INPUT -i ${EGRESS_BRIDGE:-br-egress} -p tcp --dport 53 -j ACCEPT
@@ -271,46 +281,49 @@ services:
         EOF
         chmod +x /usr/local/bin/fw-health
 
-        cleanup() {   # $$1 (optional): regex of rules to keep
-          for c in $$CHAINS; do
-            $$IPT -S $$c | grep -- "--comment $$TAG" | sed 's/^-A/-D/' \
+        tbl() { case $$1 in nat:*) echo "-t nat" ;; esac; }   # table option of a chain
+        chn() { echo "$${1#nat:}"; }                          # chain name without the table
+        cleanup() {   # $$1: chains, $$2 (optional): regex of rules to keep
+          for c in $$1; do
+            $$IPT $$(tbl $$c) -S $$(chn $$c) | grep -- "--comment $$TAG" | sed 's/^-A/-D/' \
               | while read -r rule; do
-                  [ -n "$$1" ] && echo "$$rule" | grep -qE -- "$$1" && continue
-                  eval "$$IPT $$rule"
+                  [ -n "$$2" ] && echo "$$rule" | grep -qE -- "$$2" && continue
+                  eval "$$IPT $$(tbl $$c) $$rule"
                 done
           done
         }
-        apply() {
-          cleanup
+        apply() {   # $$1: chains to rewrite, the others stay untouched
+          cleanup "$$1"
           while read -r c r; do
             [ -n "$$c" ] || continue
-            $$IPT -I $$c $$r -m comment --comment "$$TAG"
+            case " $$1 " in *" $$c "*) $$IPT $$(tbl $$c) -I $$(chn $$c) $$r -m comment --comment "$$TAG" ;; esac
           done < $$D/rules
           # How iptables prints our own rules = desired state for the comparison
-          for c in $$CHAINS; do $$IPT -S $$c | grep -- "--comment $$TAG"; done > $$D/canon
+          for c in $$CHAINS; do $$IPT $$(tbl $$c) -S $$(chn $$c) | grep -- "--comment $$TAG"; done > $$D/canon
         }
 
-        apply
+        apply "$$CHAINS"
         # On stop, the egress rules stay: they only restrict, so egress never runs unfiltered.
         # The next start replaces them.
-        trap 'echo "removing rules, keeping the egress filters"; cleanup "-i (${EGRESS_BRIDGE:-br-egress}|${EGRESS_LAN_BRIDGE:-br-egress-lan}) "; exit 0' TERM INT
+        trap 'echo "removing rules, keeping the egress filters"; cleanup "$$CHAINS" "-i (${EGRESS_BRIDGE:-br-egress}|${EGRESS_LAN_BRIDGE:-br-egress-lan}) "; exit 0' TERM INT
 
         while true; do
-          # 1 call per chain: own rules complete, not duplicated and at the top?
-          n=0
-          ontop=1
+          # 1 call per chain: own rules complete, not duplicated and at the top? Only the
+          # chains that aren't get rewritten: Docker puts the masquerade rule of every new
+          # network on top of nat POSTROUTING, the filter rules stay in place meanwhile
+          off=""
           for c in $$CHAINS; do
-            cur=$$($$IPT -S $$c | grep '^-A')
-            mine=$$(grep -- "^-A $$c " $$D/canon)
-            k=$$(echo "$$mine" | grep -c .)
-            n=$$((n + $$(echo "$$cur" | grep -c -- "--comment $$TAG")))
+            cur=$$($$IPT $$(tbl $$c) -S $$(chn $$c) | grep '^-A')
+            mine=$$(grep -- "^-A $$(chn $$c) " $$D/canon)
+            want=$$(grep -c -- "^$$c " $$D/rules)
+            have=$$(echo "$$cur" | grep -c -- "--comment $$TAG")
             # Tolerated foreign rules don't count, wherever they sit
             cur=$$(echo "$$cur" | awk -v t="$$TOLERATE" -v tag="--comment $$TAG" 't == "" || index($$0, tag) || $$0 !~ t')
-            [ "$$(echo "$$cur" | head -n "$$k")" = "$$mine" ] || ontop=0
+            [ "$$have" -eq "$$want" ] && [ "$$(echo "$$cur" | head -n "$$want")" = "$$mine" ] || off="$$off $$c"
           done
-          if [ "$$n" -ne "$$WANT" ] || [ "$$ontop" -ne 1 ]; then
-            echo "rules missing, duplicated or not at the top ($$n/$$WANT) - reapplying"
-            apply
+          if [ -n "$$off" ]; then
+            echo "rules missing, duplicated or not at the top:$$off - reapplying"
+            apply "$$off"
           fi
 
           # 2 calls: Docker's ICC DROP present?
