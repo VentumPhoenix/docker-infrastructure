@@ -156,6 +156,8 @@ services:
         target: /etc/crowdsec/acquis.d/npmplus.yaml
       - source: crowdsec-acquis-appsec
         target: /etc/crowdsec/acquis.d/appsec.yaml
+      - source: crowdsec-appsec-limits
+        target: /etc/crowdsec/appsec-configs/local-limits.yaml
     volumes:
       - crowdsec-config:/etc/crowdsec
       - crowdsec-data:/var/lib/crowdsec/data
@@ -454,9 +456,18 @@ configs:   # CrowdSec: acquisition inline, no files on the host
     content: |
       source: appsec
       listen_addr: 0.0.0.0:7422
-      appsec_config: crowdsecurity/appsec-default
+      appsec_configs:
+        - local/limits
+        - crowdsecurity/appsec-default
       labels:
         type: appsec
+  crowdsec-appsec-limits:   # large JSON bodies (LLM, PatchMon) and uploads > 10 MB (Nextcloud)
+    content: |
+      name: local/limits
+      on_load:
+        - apply:
+            - SetArgumentsLimit(25000)
+            - SetBodySizeExceededAction("partial")
 
 volumes:
   app-data:
