@@ -51,7 +51,7 @@ Per stack: each stack can set its own value.
 
 | Variable | Req. | Default | Description | Used in |
 |---|---|---|---|---|
-| `INTERNAL_NET_SIZE` | – | `28` | Size of the stack's `internal` network as prefix length (`28` = up to 13 containers, `27` = 29). Docker picks a free block of that size (needs Docker 29, see CONVENTIONS § 10) | authentik, dockhand, hastebin, llama-swap (qwen-proxy), invoiceninja, mealie, nextcloud, paperless, patchmon, semaphore, sillytavern (vpn), tandoor, uptime-kuma, wazuh, website |
+| `INTERNAL_NET_SIZE` | – | `28` | Size of the stack's `internal` network as prefix length (`28` = up to 13 containers, `27` = 29). Docker picks a free block of that size (needs Docker 29, see CONVENTIONS § 10) | authentik, dockhand, fredy, hastebin, llama-swap (qwen-proxy), invoiceninja, mealie, nextcloud, paperless, patchmon, semaphore, sillytavern (vpn), tandoor, uptime-kuma, wazuh, website |
 | `EGRESS_NET_SIZE` | – | `28` | Size of the stack-local `egress` network of `influxdb/docker-compose.telegraf.yml` (hosts without `npmplus`) | influxdb |
 
 ## NetBird (remote hosts)
@@ -91,6 +91,7 @@ DB name and DB user are not variables. They are hard-coded in the compose file (
 | Variable | Req. | Default | Description | Used in |
 |---|---|---|---|---|
 | `AUTHENTIK_URL` | ◐ variant `authentik` / OIDC apps | – | Full URL of Authentik including scheme and port, e.g. `https://auth.example.com:443`. Used by NPMplus for forward auth and by apps for OIDC | npmplus, grafana |
+| `GOTIFY_URL` | – | – | Full URL of Gotify without a trailing slash, e.g. `https://gotify.example.com`, for stacks that send pushes. Only together with the application token of the stack | fredy |
 
 ## Login via Authentik (OIDC)
 
@@ -240,6 +241,15 @@ Accounts an automation tool uses to log into an app. Pattern: `<APP>_SERVICE_USE
 | `FIRESHARE_TRANSCODING` | – | `false` | Extra 480p/720p/1080p copies of every video (CPU-heavy) | fireshare |
 | `FIRESHARE_WEBHOOK_URL` | – | – | Webhook for new clips, e.g. `https://<gotify>/message?token=<app token>`. Only together with the payload | fireshare |
 | `FIRESHARE_WEBHOOK_PAYLOAD` | – | – | JSON body with placeholders like `[[video_url]]`; Gotify example in `.env.example`. Only together with the URL | fireshare |
+| `FREDY_AI_ENDPOINT` | ✅ | – | Base URL of an OpenAI-compatible API including `/v1` that rates the listings, e.g. llama-swap | fredy |
+| `FREDY_AI_API_KEY` | ✅ | – | API key of that endpoint (for llama-swap: `LLAMA_SWAP_API_KEY`) | fredy |
+| `FREDY_AI_PREFERENCES` | ✅ | – | What you are looking for, in your own words: limits, likes, dislikes. One line in single quotes | fredy |
+| `FREDY_MCP_TOKEN` | ◐ after the first start | – | MCP token of your Fredy user (Administration → Users). Without it nothing is rated | fredy |
+| `FREDY_AI_MODEL` | – | `moe` | Model id at the endpoint | fredy |
+| `FREDY_AI_REASONING` | – | `low` | `reasoning_effort` sent with every request (Qwen4: `off`, `low`, `high`, `xhigh`) | fredy |
+| `FREDY_AI_LANGUAGE` | – | `German` | Language of the ratings | fredy |
+| `FREDY_AI_MIN_SCORE` | – | `70` | Score (0–100) from which a listing goes on the watchlist and triggers a push | fredy |
+| `FREDY_GOTIFY_TOKEN` | – | – | Token of a Gotify application for the pushes. Only together with `GOTIFY_URL` | fredy |
 | `INVOICENINJA_APP_KEY` | ✅ | – | Encryption key of the app (Laravel `APP_KEY`). Never change it after setup. Generate: `echo "base64:$(openssl rand -base64 32)"` | invoiceninja |
 | `INVOICENINJA_ADMIN_EMAIL` | ✅ | – | Email (login) of the first admin, created on the first start | invoiceninja |
 | `INVOICENINJA_ADMIN_PASSWORD` | ✅ | – | Password of the first admin, only used on the first start, but must stay set | invoiceninja |
