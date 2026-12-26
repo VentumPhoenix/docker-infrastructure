@@ -9,7 +9,7 @@ Local LLM server: runs GGUF models with llama.cpp on the GPU and switches betwee
 | File | What it adds |
 |---|---|
 | `docker-compose.yml` | base |
-| `docker-compose.qwen-proxy.yml` | OpenResty sidecar that defaults `reasoning_effort` per request, the UI behind Authentik, the API without login and optionally under a secret path (see [Reasoning proxy](#reasoning-proxy)) |
+| `docker-compose.qwen-proxy.yml` | OpenResty sidecar that defaults `reasoning_effort` per request, the UI behind Authentik, the API without login and optionally under a secret path (see [Reasoning proxy](#reasoning-proxy)). `rp` is a different model here (see [Models](#models)) |
 
 ## Setup
 
@@ -34,6 +34,8 @@ The key under `models:` in the config is the model id in API requests; every ent
 | `embed` | `embeddinggemma` | EmbeddingGemma 300M | Q8_0 (~0.3 GB) | 2K | embeddings for the chat in [Paperless](../paperless/README.md#ai-suggestions-and-chat), multilingual |
 
 The curated set covers chat/agent (`moe`), roleplay (`rp`) and translation (`translate`), plus three small models for Paperless (`small`, `ocr`, `embed`). To add a model, copy an entry in the config and redeploy.
+
+**`rp` in the `qwen-proxy` variant:** TheDrummer Artemis 31B v1.2 (Q4_K_M, 32K context) instead of Magidonia, with the aliases `artemis-31b` and `rp-artemis`. `magidonia-24b` doesn't exist there, so clients that use it need the new id. The model thinks before it answers: it runs with `--jinja` and its chat template (`enable_thinking`), and `--reasoning-format deepseek` returns the thinking separately in `reasoning_content`, without a budget limit. These settings only apply to chat completion (`/v1/chat/completions`). In text completion mode SillyTavern builds the prompt itself, as with Magidonia.
 
 ### Paperless models
 
@@ -66,7 +68,7 @@ Research December 2026 (Unsloth docs, community benchmarks, the tuned config thi
 - **MTP speculative decoding:** built into every Qwen4 quant (`--spec-type draft-mtp --spec-draft-n-max 2`, kept in `moe`). Note: one 3090 benchmark measured it *slower* for Qwen4 (33–45 % draft acceptance) while it helped Qwen3.6 code generation (+21 %) — try both if decoding feels slow.
 - **KV cache:** `--cache-type-k q8_0 --cache-type-v q8_0` for the long contexts (needs flash attention). One guide uses the fork-specific `--cache-type-v turbo4`/`q4_0`; stock llama.cpp has no `turbo4`.
 - **Large models:** `--n-cpu-moe` keeps MoE experts in RAM when VRAM is tight; on a 3090 with the 35B class it is not needed.
-- **Roleplay models:** the `rp*` entries run without `--jinja` — SillyTavern builds the prompt itself in text completion mode, so llama.cpp must not apply a chat template. Sampling comes from the SillyTavern preset, not from the server.
+- **Roleplay models:** the `rp*` entries of the base file run without `--jinja` — SillyTavern builds the prompt itself in text completion mode, so llama.cpp must not apply a chat template. The `qwen-proxy` variant is the exception: its `rp` uses the chat template for reasoning (see [Models](#models)). Sampling comes from the SillyTavern preset, not from the server.
 
 Sources: [Unsloth Qwen4-35B-A3B-GGUF](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF) · [insiderllm – Qwen 4 35B-A3B on RTX 3090/3060](https://insiderllm.com/guides/qwen-4-35b-a3b-rtx-3090-3060/) · [RTX 3090 170 tok/s config reference](https://ic3bl3u-bit.github.io/ai-prompt-engineering-toolkit/blog/rtx-3090-170-tokens-per-second/) · [smeltcore – Qwen3-30B-A3B recipe](https://smeltcore.com/recipes/qwen3-30b-a3b-rtx-3090-ti/) · [jan.ai – Qwen3-30B-A3B settings](https://www.jan.ai/post/qwen3-settings)
 
