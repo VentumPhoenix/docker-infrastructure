@@ -141,6 +141,7 @@ Standard features:
 | RDP | `rdp` | `patchmon` stack: in-browser RDP for Windows hosts via guacd |
 | OIDC login | `oidc` | `gotify` stack: login via Authentik (OIDC), with `egress` for the token exchange and the client secret as a file |
 | VPN | `vpn` | `sillytavern` stack: outgoing requests through a WireGuard VPN (Gluetun) |
+| TeamSpeak 6 | `ts6` | `teamspeak` stack: TeamSpeak 6 beta server instead of TeamSpeak 3, with its own volume |
 
 New features get a short, lowercase name and are added to this table.
 

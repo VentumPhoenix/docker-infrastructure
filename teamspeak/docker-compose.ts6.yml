@@ -1,0 +1,75 @@
+# TeamSpeak – voice chat server (variant: TeamSpeak 6 beta instead of TeamSpeak 3), clients connect directly to its ports
+# Upstream: https://github.com/teamspeak/teamspeak6-server
+# Requires: network egress (stack npmplus)
+# Updates: manual – beta: updates change the database schema, and each build's license ends on a fixed date (see README)
+
+x-required:
+  - ${APP_DOMAIN:?address clients connect to (DNS name of this host), e.g. ts.example.com}
+
+x-base: &base
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+x-hardened: &hardened
+  <<: *base
+  cap_drop:
+    - ALL
+
+services:
+  app:
+    <<: *hardened
+    # TS6: beta, exact version. Its built-in license ends on a fixed date, a newer build extends it.
+    # The image runs as its own user (uid 9987) without an entrypoint, so no user: is needed
+    image: teamspeaksystems/teamspeak6-server:6.0.0-beta15
+    environment:
+      # TS6: same settings as TS3, other variable names. ServerQuery is off by default
+      TSSERVER_LICENSE_ACCEPTED: accept
+      # The server tells clients this port for file transfers, so it must match the host port
+      TSSERVER_FILE_TRANSFER_PORT: ${TEAMSPEAK_FILE_TRANSFER_PORT:-30033}
+    volumes:
+      # TS6: own volume. There is no migration from TS3 (upstream), and the TS3 data stays for a switch back
+      - app-ts6-data:/var/tsserver
+    ports:
+      # Exception: voice is UDP, and the server needs the real client IP (bans, flood
+      # protection), so neither port can go through NPMplus
+      - "${TEAMSPEAK_VOICE_PORT:-9987}:9987/udp"
+      - "${TEAMSPEAK_FILE_TRANSFER_PORT:-30033}:${TEAMSPEAK_FILE_TRANSFER_PORT:-30033}"
+    networks:
+      egress:   # myTeamSpeak services (identity revocation list); also needed for the published ports
+        gw_priority: 1   # default route via egress
+    # TS6: no ServerQuery and no curl/wget/nc in the image -> bash /dev/tcp against the file transfer port
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/${TEAMSPEAK_FILE_TRANSFER_PORT:-30033}"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    read_only: true   # TS6: writes only to its volume, no tmpfs needed
+    pids_limit: 200
+    mem_limit: 256m
+    labels:
+      # No reverse proxy labels: TeamSpeak isn't HTTP, clients connect to the published ports
+      # Monitoring (AutoKuma): TCP check of the file transfer port, Uptime Kuma can't check UDP voice
+      kuma.teamspeak.port.name: "TeamSpeak"
+      kuma.teamspeak.port.hostname: ${APP_DOMAIN}
+      kuma.teamspeak.port.port: "${TEAMSPEAK_FILE_TRANSFER_PORT:-30033}"
+      kuma.teamspeak.port.parent_name: "apps"
+      # Dashboard (Homepage): the link opens the TeamSpeak client
+      homepage.group: "Apps"
+      homepage.name: "TeamSpeak"
+      homepage.icon: "teamspeak"
+      # TS6: link scheme of the newer clients (ts3server:// is the TeamSpeak 3 one)
+      homepage.href: "teamspeak://${APP_DOMAIN}?port=${TEAMSPEAK_VOICE_PORT:-9987}"
+      homepage.description: "Voice chat"
+
+volumes:
+  app-ts6-data:   # TS6: instead of app-data
+
+networks:
+  egress:
+    name: ${EGRESS_NETWORK:-egress}
+    external: true

@@ -1,0 +1,76 @@
+# TeamSpeak – voice chat server (TeamSpeak 3), clients connect directly to its ports
+# Upstream: https://github.com/TeamSpeak-Systems/teamspeak-linux-docker-images
+# Requires: network egress (stack npmplus)
+# Updates: auto
+
+x-required:
+  - ${APP_DOMAIN:?address clients connect to (DNS name of this host), e.g. ts.example.com}
+
+x-base: &base
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+x-hardened: &hardened
+  <<: *base
+  cap_drop:
+    - ALL
+
+services:
+  app:
+    <<: *hardened
+    image: teamspeak:3.13
+    # Starts as the image's own user, so the entrypoint skips its chown + su-exec and
+    # the container needs no capabilities
+    user: "9987:9987"
+    environment:
+      TS3SERVER_LICENSE: accept
+      # ServerQuery only inside the container (healthcheck, docker exec), never published
+      TS3SERVER_QUERY_IP: 127.0.0.1
+      # The server tells clients this port for file transfers, so it must match the host port
+      TS3SERVER_FILETRANSFER_PORT: ${TEAMSPEAK_FILE_TRANSFER_PORT:-30033}
+    volumes:
+      - app-data:/var/ts3server
+    ports:
+      # Exception: voice is UDP, and the server needs the real client IP (bans, flood
+      # protection), so neither port can go through NPMplus
+      - "${TEAMSPEAK_VOICE_PORT:-9987}:9987/udp"
+      - "${TEAMSPEAK_FILE_TRANSFER_PORT:-30033}:${TEAMSPEAK_FILE_TRANSFER_PORT:-30033}"
+    networks:
+      egress:   # myTeamSpeak services (identity revocation list); also needed for the published ports
+        gw_priority: 1   # default route via egress
+    healthcheck:   # no curl/wget in the image -> busybox nc against ServerQuery, which greets with "TS3"
+      test: ["CMD-SHELL", "printf 'quit\\n' | nc -w 3 127.0.0.1 10011 | grep -q TS3"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    read_only: true
+    tmpfs:
+      - /var/run/ts3server:uid=9987,gid=9987,mode=0755   # the entrypoint writes the server's ini files here
+    pids_limit: 200
+    mem_limit: 256m
+    labels:
+      # No reverse proxy labels: TeamSpeak isn't HTTP, clients connect to the published ports
+      # Monitoring (AutoKuma): TCP check of the file transfer port, Uptime Kuma can't check UDP voice
+      kuma.teamspeak.port.name: "TeamSpeak"
+      kuma.teamspeak.port.hostname: ${APP_DOMAIN}
+      kuma.teamspeak.port.port: "${TEAMSPEAK_FILE_TRANSFER_PORT:-30033}"
+      kuma.teamspeak.port.parent_name: "apps"
+      # Dashboard (Homepage): the link opens the TeamSpeak client
+      homepage.group: "Apps"
+      homepage.name: "TeamSpeak"
+      homepage.icon: "teamspeak"
+      homepage.href: "ts3server://${APP_DOMAIN}?port=${TEAMSPEAK_VOICE_PORT:-9987}"
+      homepage.description: "Voice chat"
+
+volumes:
+  app-data:
+
+networks:
+  egress:
+    name: ${EGRESS_NETWORK:-egress}
+    external: true

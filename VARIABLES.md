@@ -221,6 +221,8 @@ Accounts an automation tool uses to log into an app. Pattern: `<APP>_SERVICE_USE
 | `PRETIX_TASK_WORKERS` | – | `2` | Parallel background tasks of pretix (celery `--concurrency`) | website |
 | `NPM_AUTH_REQUEST_PROVIDERS` | – | `authentik` | Forward-auth providers of the central NPMplus, for remote syncs (`none` without Authentik) | remote-host |
 | `KUMA_REMOTE_DOCKER_HOSTS` | – | (empty) | Socket proxies of remote hosts for AutoKuma, each starting with `;`, e.g. `;tcp://100.64.0.2:2375` | uptime-kuma |
+| `TEAMSPEAK_VOICE_PORT` | – | `9987` | Host port (UDP) for voice | teamspeak |
+| `TEAMSPEAK_FILE_TRANSFER_PORT` | – | `30033` | Host port (TCP) for file transfers, also used inside the container (the server tells clients this port) | teamspeak |
 | `HOMEPAGE_REMOTE_DOCKER_HOSTS` | – | (empty) | Socket proxies of remote hosts for Homepage, each entry starting with a comma, e.g. `, vps1: {host: 100.64.0.2, port: 2375}` | homepage |
 | `KUMA_MAX_RETRIES` | – | `2` | Retries of every AutoKuma monitor before it goes down and notifies (`2` = on the 3rd failed check in a row) | uptime-kuma |
 | `LLAMA_SWAP_API_KEY` | ✅ | – | API key for the llama-swap UI and API (Bearer, `x-api-key` or Basic). Generate: `printf "sk-%s\n" "$(head -c 48 /dev/urandom \| base64)"` | llama-swap |

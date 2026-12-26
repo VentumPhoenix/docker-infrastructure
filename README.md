@@ -36,6 +36,7 @@ The repository is public to back up and version the configuration, and as inspir
 | [gitlab](gitlab/) | Apps | Git hosting with merge requests, issues and CI/CD | – |
 | [fireshare](fireshare/) | Apps | Share game clips and videos with a link | – |
 | [invoiceninja](invoiceninja/) | Apps | Invoices, quotes, payments and time tracking with a client portal | – |
+| [teamspeak](teamspeak/) | Apps | Voice chat server (TeamSpeak 3), clients connect directly | `ts6` |
 | [website](website/) | Apps | Template: website + Directus CMS, optional pretix for bookings and shop | `pretix` |
 
 Every stack folder contains a `docker-compose.yml`, a `.env.example` and a `README.md`.
