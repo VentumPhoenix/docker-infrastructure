@@ -388,21 +388,24 @@ configs:
             - "qwen4-xl"
 
         rp:
-          # main roleplay model: Magistral base, good prose, no refusals
-          # Q5_K_M ~16.8 GB + q8 KV at 32k ~2.7 GB + buffer ~1 GB = ~20.5 GB
-          name: "Magidonia 24B (Q5_K_M)"
+          name: "Artemis 31B v1.2 (Q4_K_M, reasoning)"
           cmd: |
-            $${rp_base}
-            -hf bartowski/TheDrummer_Magidonia-24B-v4.3-GGUF:Q5_K_M
+            $${base}
+            -hf bartowski/TheDrummer_Artemis-31B-v1.2-GGUF:Q4_K_M
+            --no-mmproj
             --ctx-size 32768
             -ngl 99
             --cache-type-k q8_0
             --cache-type-v q8_0
             --cache-reuse 256
             --parallel 1
+            --chat-template-kwargs '{"enable_thinking":true}'
+            --reasoning-format deepseek
+            --reasoning-budget -1
           ttl: 1800
           aliases:
-            - "magidonia-24b"
+            - "artemis-31b"
+            - "rp-artemis"
 
         translate:
           # translation endpoint for the card extension, uses /v1/chat/completions,
