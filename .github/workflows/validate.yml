@@ -1,4 +1,4 @@
-# Validates every compose file with its .env.example, so broken files are caught
+# Validates every compose file with its example .env, so broken files are caught
 # before Dockhand deploys them. Errors fail the run, warnings are shown as annotations.
 name: Validate stacks
 
@@ -16,18 +16,18 @@ jobs:
         run: |
           status=0
 
-          # .env.example with dummy values for empty required variables.
+          # Example .env with dummy values for empty required variables.
           # Variables of the "REQUIRED FOR …" blocks (variants and files for other hosts) are
           # commented out, so they are uncommented here (everything up to the OPTIONAL block).
           make_env() {
             env=$(mktemp)
-            if [ -f "$1/.env.example" ]; then
+            if [ -f "$1" ]; then
               awk '
                 /REQUIRED FOR /        { variant = 1 }
                 /OPTIONAL/             { variant = 0 }
                 variant && /^#[A-Z0-9_]+=/ { sub(/^#/, "") }
                 { print }
-              ' "$1/.env.example" | sed -E 's/^([A-Z0-9_]+)=$/\1=ci-dummy/' > "$env"
+              ' "$1" | sed -E 's/^([A-Z0-9_]+)=$/\1=ci-dummy/' > "$env"
             fi
           }
 
@@ -41,7 +41,13 @@ jobs:
             fi
             dir=$(dirname "$file")
             [ -f "$dir/.env.example" ] || dir=$(dirname "$dir")
-            make_env "$dir"
+            # Components with an example of their own: docker-compose.<component>.yml uses
+            # .env.<component>.example
+            component=$(basename "$file" .yml)
+            component=${component#docker-compose}
+            example="$dir/.env$component.example"
+            [ -f "$example" ] || example="$dir/.env.example"
+            make_env "$example"
 
             if out=$(docker compose -f "$file" --env-file "$env" config -q 2>&1); then
               if [ -n "$out" ]; then

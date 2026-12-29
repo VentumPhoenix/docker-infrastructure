@@ -35,7 +35,7 @@ Browser ──► NPMplus ─┬─ /      ──► rdpgw
 ```
 
 1. Prepare the PC: switch on Wake-on-LAN in the BIOS and in the settings of the Windows network adapter, switch off Windows fast startup, use a LAN cable and give the PC a fixed IP. The [project's README](https://github.com/VentumPhoenix/rdpgw-wake-on-lan#pc-vorbereiten-und-testen) describes every step (in German).
-2. On the host in the LAN of the PCs, deploy `docker-compose.wol-service.yml` as a stack of its own, e.g. `rdpgw-wol`. It needs `APP_DOMAIN`, `RDPGW_WOL_IP` and `RDPGW_WOL_HOSTS`.
+2. On the host in the LAN of the PCs, deploy `docker-compose.wol-service.yml` as a stack of its own, e.g. `rdpgw-wol`. Its variables are in `.env.wol-service.example`: copy that file to `.env` there and fill in the required block (`APP_DOMAIN`, `RDPGW_WOL_IP`, `RDPGW_WOL_HOSTS`).
 3. If NPMplus reaches that host via NetBird, allow TCP port `8081` from the NPMplus host to it (Access Control).
 4. On the gateway host, set `RDPGW_WOL_IP` and deploy `docker-compose.wake-on-lan.yml` instead of `docker-compose.yml`.
 5. Check: `https://<APP_DOMAIN>/wol/healthz` answers `ok`. After the login, each PC from `RDPGW_WOL_HOSTS` shows its status.

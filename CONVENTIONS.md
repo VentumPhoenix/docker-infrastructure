@@ -88,6 +88,7 @@ The layers in detail:
 ├── docker-compose.<variant>.yml  # optional, e.g. docker-compose.crowdsec.yml
 ├── docker-compose.<component>.yml # optional, runs on other/every host, e.g. docker-compose.telegraf.yml
 ├── .env.example                  # required as soon as the stack uses variables
+├── .env.<component>.example      # optional, for a component that is a stack of its own on another host
 ├── .env                          # local only, NEVER commit (.gitignore)
 ├── <task>.sh                     # optional, one-time host script, e.g. migrate-from-npm.sh
 └── README.md                     # required, see "Stack README" below
@@ -99,7 +100,7 @@ The layers in detail:
 
 - **Folder name = stack name = Compose project name.** It is lowercase kebab-case and named after the product: `uptime-kuma`, `npmplus`, `authentik`.
 - The file is called `docker-compose.yml`, not `compose.yaml`. That is what Dockhand and the other stacks expect.
-- Only `.env.example` goes into Git. Real `.env` files are listed in `.gitignore`.
+- Only `.env.example` and `.env.<component>.example` go into Git. Real `.env` files are listed in `.gitignore`.
 
 ### Deployment via Dockhand
 
@@ -161,6 +162,7 @@ Some stacks have a part that runs on **other** hosts, or on every host including
 | File name `docker-compose.<component>.yml` | `influxdb/docker-compose.telegraf.yml` |
 | Service named after the component, not `app` | `telegraf` → container `influxdb-telegraf-1` |
 | Variables in the parent's `.env.example`, block `REQUIRED FOR docker-compose.<component>.yml` | `INFLUXDB_TOKEN` |
+| Or in a file of its own, `.env.<component>.example` with the usual layout, if the component is deployed as its own stack and needs hardly anything from the parent's file | `rdpgw/.env.wol-service.example` |
 | Documented in the parent's `README.md`: file table with a "Runs on" column, plus a section for the component | see `influxdb/README.md` |
 
 It is not a variant: a variant replaces the base on the same host, a component runs **in addition**, somewhere else. In the root README's stack table, it appears in the parent's row.

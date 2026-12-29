@@ -6,7 +6,7 @@
 x-required:
   - ${APP_DOMAIN:?same domain as in docker-compose.wake-on-lan.yml}
   - ${RDPGW_WOL_IP:?IP of this host, as NPMplus reaches it, e.g. 100.64.0.10}
-  - ${RDPGW_WOL_HOSTS:?PCs to wake, see .env.example}
+  - ${RDPGW_WOL_HOSTS:?PCs to wake, see .env.wol-service.example}
 
 x-base: &base
   restart: unless-stopped
