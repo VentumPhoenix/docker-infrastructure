@@ -60,8 +60,8 @@ services:
       RDPGW_CAPS__ENABLE_CLIPBOARD: "true"
       RDPGW_CLIENT__DEFAULTS: /etc/rdpgw/default.rdp
     volumes:
+      # Never mount a volume on /opt/rdpgw: the program itself is in there, so updates would have no effect
       - app-certs:/certs:ro
-      - app-data:/opt/rdpgw
       - app-config:/etc/rdpgw
     # Optional: names for RDP hosts that have no DNS entry
     #extra_hosts:
@@ -96,7 +96,6 @@ services:
 
 volumes:
   app-certs:
-  app-data:
   app-config:
 
 networks:

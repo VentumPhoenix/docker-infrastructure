@@ -21,5 +21,6 @@ Remote desktop gateway: RDP sessions run over HTTPS through the reverse proxy, s
 - **Hosts without DNS:** names like `desktop-pc` can be mapped via the commented `extra_hosts` block. These mappings are specific to your network, so they don't belong in the repo. Uncomment and adjust them locally.
 - **Issuer copied verbatim:** rdpgw compares the issuer from Authentik with `RDPGW_OIDC_ISSUER` character by character and refuses to start if it differs (`issuer did not match`). Authentik writes it without a port, so a URL built from `AUTHENTIK_URL` (`https://auth.example.com:443`, like other stacks use) would not match. Same as in the gotify stack.
 - **Authentik via its public domain:** `app` reaches Authentik through `egress-lan` and NPMplus (hairpin, CONVENTIONS § 10), for the OIDC discovery at start and the token exchange at login.
+- **No volume on `/opt/rdpgw`:** the image keeps the program itself there. A volume would hold the version of the first start forever, and updates would have no effect. Sessions are in `/tmp` and only last two minutes, just long enough to download the `.rdp` file.
 - **TLS inside:** RDPGW serves HTTPS itself on port 443 with its own certificate. NPMplus forwards to it with `scheme: https`.
 - **Healthcheck:** the image has no health endpoint, so the healthcheck only checks that the `rdpgw` process runs.
