@@ -95,6 +95,8 @@ The layers in detail:
 
 **Scripts** are only for one-time jobs on the host that Compose can't do (e.g. a migration). The stack never needs them at runtime, so Dockhand deployment is unaffected. They are bash with `set -euo pipefail`, describe their usage in the header comment, have a `check` mode that changes nothing, ask before destructive steps, and keep their state and backups in a git-ignored `.migration/` folder. CI runs `shellcheck` on them.
 
+**Exception – `urbackup`:** this folder has no compose file, because the backup server runs outside of the Docker hosts (see [§ 11](#11-volumes)). It only holds the scripts that connect new devices, including PowerShell scripts for Windows computers.
+
 - **Folder name = stack name = Compose project name.** It is lowercase kebab-case and named after the product: `uptime-kuma`, `npmplus`, `authentik`.
 - The file is called `docker-compose.yml`, not `compose.yaml`. That is what Dockhand and the other stacks expect.
 - Only `.env.example` goes into Git. Real `.env` files are listed in `.gitignore`.
@@ -705,7 +707,7 @@ The socket proxy allows read access only. Caution: `containers/<name>/json` also
 
 ### Backups
 
-Backups are handled outside the stacks, by UrBackup on the host. Because of the naming rules, every volume has a predictable path:
+Backups are handled outside the stacks, by the UrBackup client on the host ([`urbackup`](urbackup/) connects a new host). Because of the naming rules, every volume has a predictable path:
 
 ```
 /var/lib/docker/volumes/<stack>_<service>-<purpose>/_data
