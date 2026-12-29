@@ -143,6 +143,7 @@ Standard features:
 | RDP | `rdp` | `patchmon` stack: in-browser RDP for Windows hosts via guacd |
 | OIDC login | `oidc` | `gotify` stack: login via Authentik (OIDC), with `egress` for the token exchange and the client secret as a file |
 | VPN | `vpn` | `sillytavern` stack: outgoing requests through a WireGuard VPN (Gluetun) |
+| Wake-on-LAN | `wake-on-lan` | `rdpgw` stack: start page that wakes sleeping PCs through the `wol-service` in their LAN |
 | TeamSpeak 6 | `ts6` | `teamspeak` stack: TeamSpeak 6 beta server instead of TeamSpeak 3, with its own volume |
 
 New features get a short, lowercase name and are added to this table.
@@ -816,7 +817,7 @@ Labels go **only on the service that is served** (usually `app`). They always co
 | `npm.proxy.*` | `domains`, `port`, `scheme` are **always** set, even if `scheme` matches the default |
 | `npm.proxy.port` | **internal** container port, as a string |
 | `npm.proxy.auth_request` | `"authentik"` if the app has no login of its own and is worth protecting, always with a comment above it (see below). Comes right after `scheme`. Forward auth covers the **whole host** – to exempt a path (e.g. an API), add a custom location with `auth_request: "none"` (see below). |
-| `npm.proxy.location.<n>.*` | Custom NPMplus location on one proxy host (npmplus-docker-sync): `path` is required, plus `type`, `forward_port`, `auth_request`, `auth_request_fallback`, `location_config`. A location inherits everything it does not set from the host. `auth_request: "none"` exempts that path from the host's forward auth. |
+| `npm.proxy.location.<n>.*` | Custom NPMplus location on one proxy host (npmplus-docker-sync): `path` is required, plus `type`, `forward_scheme`, `forward_host`, `forward_port`, `auth_request`, `auth_request_fallback`, `location_config`. A location inherits everything it does not set from the host. `auth_request: "none"` exempts that path from the host's forward auth. |
 | `npm.proxy.advanced.config` | only for nginx settings the other labels can't express (timeouts, buffering, body size), with a comment saying why. Never for forward auth, that's what `auth_request` is for. `$` must be written as `$$`. |
 | Additional services | if a stack serves more than one domain (e.g. Collabora next to Nextcloud), every served service gets its own `npm.proxy.*` and `kuma.*` labels. `homepage.*` only on the main service. |
 | `kuma.<id>.…` | `<id>` = stack/folder name (`kuma.uptime-kuma…`, `kuma.npmplus…`) |

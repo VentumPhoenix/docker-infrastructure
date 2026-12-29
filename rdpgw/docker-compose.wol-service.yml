@@ -1,0 +1,55 @@
+# RDPGW – Wake-on-LAN service for a host in the same LAN as the PCs: wakes them, checks if they are up
+# Upstream: https://github.com/VentumPhoenix/rdpgw-wake-on-lan
+# Requires: docker-compose.wake-on-lan.yml on the gateway host, which reaches this host via NetBird or LAN
+# Updates: auto
+
+x-required:
+  - ${APP_DOMAIN:?same domain as in docker-compose.wake-on-lan.yml}
+  - ${RDPGW_WOL_IP:?IP of this host, as NPMplus reaches it, e.g. 100.64.0.10}
+  - ${RDPGW_WOL_HOSTS:?PCs to wake, see .env.example}
+
+x-base: &base
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+x-hardened: &hardened
+  <<: *base
+  cap_drop:
+    - ALL
+
+services:
+  wol-service:
+    <<: *hardened
+    image: ghcr.io/ventumphoenix/rdpgw-wake-on-lan:1
+    configs:
+      - source: wol-service-config
+        target: /etc/wol-service/wol.yaml
+    network_mode: host   # magic packets are broadcasts, they don't leave Docker's bridge networks
+    healthcheck:   # same as the image's own healthcheck
+      test: ["CMD", "/wol-service", "-healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    pids_limit: 50
+    mem_limit: 64m
+    labels:
+      # Compose recreates a container for a changed label, but not for a changed inline config. So the
+      # label contains the variables of wol-service-config. Raise the number when you change the rest
+      config.version: "1 ${APP_DOMAIN} ${RDPGW_WOL_IP}:${RDPGW_WOL_PORT:-8081} ${RDPGW_WOL_HOSTS}"
+
+configs:
+  wol-service-config:
+    content: |
+      # Only on this IP, not on every interface of the host
+      listen: "${RDPGW_WOL_IP}:${RDPGW_WOL_PORT:-8081}"
+      base_path: /wol
+      auth:
+        # Asks rdpgw whether the browser is logged in, so there is no second login
+        mode: rdpgw
+        check_url: https://${APP_DOMAIN}/api/v1/user
+      hosts: ${RDPGW_WOL_HOSTS}

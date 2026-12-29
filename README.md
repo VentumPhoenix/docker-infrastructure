@@ -11,7 +11,7 @@ The repository is public to back up and version the configuration, and as inspir
 | [npmplus](npmplus/) | Infrastructure | Reverse proxy, certificates, Docker label sync, socket proxy, firewall. **Deploy first.** | `authentik`, `crowdsec`, `authentik-crowdsec` |
 | [dockhand](dockhand/) | Infrastructure | Deploys and updates all other stacks | – |
 | [netbird](netbird/) | Infrastructure | Self-hosted WireGuard mesh VPN | – |
-| [rdpgw](rdpgw/) | Infrastructure | Remote desktop gateway (RDP over HTTPS), login via Authentik | – |
+| [rdpgw](rdpgw/) | Infrastructure | Remote desktop gateway (RDP over HTTPS), login via Authentik | `wake-on-lan`, `wol-service` (host in the LAN of the PCs) |
 | [semaphore](semaphore/) | Infrastructure | Web UI for Ansible, Terraform/OpenTofu and scripts | – |
 | [patchmon](patchmon/) | Infrastructure | Linux patch management with agents on your hosts | `rdp` |
 | [remote-host](remote-host/) | Infrastructure | Connects another Docker host via NetBird: Dockhand (Hawser), Beszel agent, NPMplus sync with a gateway to its apps, socket proxy for Uptime Kuma and Homepage | – |

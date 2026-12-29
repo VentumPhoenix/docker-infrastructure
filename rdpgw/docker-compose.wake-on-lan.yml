@@ -1,0 +1,184 @@
+# RDPGW – remote desktop gateway (RDP over HTTPS), login via Authentik (OIDC), wakes sleeping PCs
+# Upstream: https://github.com/bolkedebruin/rdpgw, https://github.com/VentumPhoenix/rdpgw-wake-on-lan
+# Requires: networks npm-proxy and egress-lan (stack npmplus), stack authentik, docker-compose.wol-service.yml in the LAN of the PCs
+# Updates: auto
+
+x-required:
+  - ${APP_DOMAIN:?}
+  - ${RDPGW_HOSTS:?allowed RDP hosts, separated by spaces (no commas), e.g. desktop-pc:3389}
+  - ${RDPGW_OIDC_ISSUER:?copy "OpenID Configuration Issuer" from the Authentik provider}
+  - ${RDPGW_OIDC_CLIENT_ID:?from the Authentik provider}
+  - ${RDPGW_OIDC_CLIENT_SECRET:?from the Authentik provider}
+  - ${RDPGW_SESSION_KEY:?openssl rand -hex 16}
+  - ${RDPGW_SESSION_ENCRYPTION_KEY:?openssl rand -hex 16}
+  - ${RDPGW_PAA_TOKEN_SIGNING_KEY:?openssl rand -hex 16}
+  - ${RDPGW_PAA_TOKEN_ENCRYPTION_KEY:?openssl rand -hex 16}
+  # Wake-on-LAN
+  - ${RDPGW_WOL_IP:?IP of the host with the wol-service, as NPMplus reaches it, e.g. 100.64.0.10}
+
+x-base: &base
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+x-hardened: &hardened
+  <<: *base
+  cap_drop:
+    - ALL
+
+services:
+  app:
+    <<: *hardened
+    image: bolkedebruin/rdpgw:latest
+    environment:
+      TZ: ${TZ:-Europe/Berlin}
+      RDPGW_SERVER__GATEWAY_ADDRESS: ${APP_DOMAIN}
+      # Plain env vars for all keys below: RDPGW only reads its config from env/file (CONVENTIONS § 8 fallback)
+      # The client picks the host (?host=…), but only one from this list, compared exactly
+      # (name and port). rdpgw doesn't start with an empty list. Separated by spaces, no commas, see README
+      RDPGW_SERVER__HOST_SELECTION: unsigned
+      RDPGW_SERVER__HOSTS: ${RDPGW_HOSTS}
+      # Login via Authentik (OIDC). rdpgw compares the issuer character by character and
+      # doesn't start if it differs, so it's copied from Authentik instead of built from
+      # AUTHENTIK_URL (whose :443 Authentik doesn't put in the issuer)
+      RDPGW_OPEN_ID__PROVIDER_URL: ${RDPGW_OIDC_ISSUER}
+      RDPGW_OPEN_ID__CLIENT_ID: ${RDPGW_OIDC_CLIENT_ID}
+      RDPGW_OPEN_ID__CLIENT_SECRET: ${RDPGW_OIDC_CLIENT_SECRET}
+      RDPGW_CLIENT__USERNAME_TEMPLATE: "{{ username }}"
+      RDPGW_CAPS__TOKEN_AUTH: "true"
+      # Own certificates, no Let's Encrypt inside the container
+      RDPGW_SERVER__CERT_FILE: /certs/cert.pem
+      RDPGW_SERVER__KEY_FILE: /certs/key.pem
+      # Fixed session keys (exactly 32 characters each, all different)
+      RDPGW_SERVER__SESSIONKEY: ${RDPGW_SESSION_KEY}
+      RDPGW_SERVER__SESSIONENCRYPTIONKEY: ${RDPGW_SESSION_ENCRYPTION_KEY}
+      RDPGW_SECURITY__PAATOKENSIGNINGKEY: ${RDPGW_PAA_TOKEN_SIGNING_KEY}
+      RDPGW_SECURITY__PAATOKENENCRYPTIONKEY: ${RDPGW_PAA_TOKEN_ENCRYPTION_KEY}
+      # Sessions stored in files instead of cookies
+      RDPGW_SERVER__SESSION_STORE: file
+      RDPGW_CAPS__ENABLE_CLIPBOARD: "true"
+      RDPGW_CLIENT__DEFAULTS: /etc/rdpgw/default.rdp
+    configs:
+      # Wake-on-LAN: start page that also loads the script of the wol-service
+      - source: app-index
+        target: /opt/rdpgw/templates/index.html
+    volumes:
+      # Never mount a volume on /opt/rdpgw: the program itself is in there, so updates would have no effect
+      - app-certs:/certs:ro
+      - app-config:/etc/rdpgw
+    # Optional: names for RDP hosts that have no DNS entry
+    #extra_hosts:
+    #  - "desktop-pc:10.0.0.10"
+    networks:
+      npm-proxy:
+      egress-lan:   # RDP hosts in the LAN / NetBird, OIDC discovery at Authentik
+        gw_priority: 1   # default route via egress, npm-proxy has no internet
+    healthcheck:   # no health endpoint, so check that the gateway process runs (busybox pgrep, Alpine)
+      test: ["CMD", "pgrep", "rdpgw"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    pids_limit: 200
+    mem_limit: 256m
+    labels:
+      # Reverse proxy (npmplus-docker-sync)
+      npm.proxy.domains: ${APP_DOMAIN}
+      npm.proxy.port: "443"
+      npm.proxy.scheme: "https"
+      # Wake-on-LAN: /wol/ goes to the wol-service, which checks the login of rdpgw itself
+      npm.proxy.location.0.path: "/wol/"
+      npm.proxy.location.0.forward_scheme: "http"
+      npm.proxy.location.0.forward_host: ${RDPGW_WOL_IP}
+      npm.proxy.location.0.forward_port: "${RDPGW_WOL_PORT:-8081}"
+      # Monitoring (AutoKuma)
+      kuma.rdpgw.http.name: "RDP Gateway"
+      kuma.rdpgw.http.url: "https://${APP_DOMAIN}"
+      kuma.rdpgw.http.parent_name: "infrastructure"
+      # Wake-on-LAN: the whole way through NPMplus to the wol-service
+      kuma.rdpgw-wol.http.name: "RDP Gateway Wake-on-LAN"
+      kuma.rdpgw-wol.http.url: "https://${APP_DOMAIN}/wol/healthz"
+      kuma.rdpgw-wol.http.parent_name: "infrastructure"
+      # Dashboard (Homepage)
+      homepage.group: "Infrastructure"
+      homepage.name: "RDP Gateway"
+      homepage.icon: "microsoft-remote-desktop"   # Dashboard Icons has no rdpgw icon
+      homepage.href: "https://${APP_DOMAIN}"
+      homepage.description: "Remote desktop"
+      # Wake-on-LAN: Compose recreates a container for a changed label, but not for a changed
+      # inline config. So raise the number with every change of app-index
+      config.version: "1"
+
+configs:
+  # Wake-on-LAN: index.html of rdpgw plus the block marked with "wake-on-lan"
+  app-index:
+    content: |
+      <!DOCTYPE html>
+      <html lang="en">
+      <head>
+          <meta charset="UTF-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1.0">
+          <title>{{.Title}}</title>
+          <link rel="stylesheet" href="/static/style.css">
+          <link rel="icon" type="image/svg+xml" href="/assets/icon.svg">
+          <link rel="alternate icon" type="image/x-icon" href="/assets/icon.svg">
+      </head>
+      <body>
+          <div class="header">
+              <div class="logo">
+                  <img src="/assets/icon.svg" alt="Logo" id="logoImage">
+                  {{.Logo}}
+              </div>
+              <div class="user-info">
+                  <div class="user-avatar" id="userAvatar"></div>
+                  <span id="username">Loading...</span>
+              </div>
+          </div>
+
+          <div class="main">
+              <div class="container">
+                  <h1 class="title">{{.PageTitle}}</h1>
+
+                  <div class="error" id="error"></div>
+                  <div class="success" id="success"></div>
+
+                  <div class="servers-grid" id="serversGrid">
+                      <!-- Servers will be loaded here -->
+                  </div>
+
+                  <div class="loading" id="loading">
+                      {{.PreparingMessage}}
+                      <div class="progress-bar">
+                          <div class="progress-fill" id="progressFill"></div>
+                      </div>
+                  </div>
+              </div>
+          </div>
+
+          <script src="/static/app.js"></script>
+          <!-- wake-on-lan: added to the upstream rdpgw template. Loaded after the page,
+               so that the page works at once even when wol-service does not answer. -->
+          <script>
+              window.addEventListener('load', function () {
+                  var script = document.createElement('script');
+                  script.src = '/wol/ui/wol.js';
+                  document.body.appendChild(script);
+              });
+          </script>
+      </body>
+      </html>
+
+volumes:
+  app-certs:
+  app-config:
+
+networks:
+  npm-proxy:
+    name: ${NPM_PROXY_NETWORK:-npm-proxy}
+    external: true
+  egress-lan:
+    name: ${EGRESS_LAN_NETWORK:-egress-lan}
+    external: true

@@ -161,6 +161,9 @@ Accounts an automation tool uses to log into an app. Pattern: `<APP>_SERVICE_USE
 | `RDPGW_SESSION_ENCRYPTION_KEY` | ✅ | – | Session encryption key, 32 characters, different from the others | rdpgw |
 | `RDPGW_PAA_TOKEN_SIGNING_KEY` | ✅ | – | Signing key for gateway tokens, 32 characters, different from the others | rdpgw |
 | `RDPGW_PAA_TOKEN_ENCRYPTION_KEY` | ✅ | – | Encryption key for gateway tokens, 32 characters, different from the others | rdpgw |
+| `RDPGW_WOL_IP` | ◐ variant `wake-on-lan` | – | IP of the host with the wol-service, as NPMplus reaches it (NetBird or LAN IP) | rdpgw (`wake-on-lan`, `wol-service`) |
+| `RDPGW_WOL_HOSTS` | ◐ `wol-service` | – | PCs to wake, YAML list in one line, see the [rdpgw README](rdpgw/README.md#wake-on-lan) | rdpgw (`wol-service`) |
+| `RDPGW_WOL_PORT` | – | `8081` | Port of the wol-service on its host (host network) | rdpgw (`wake-on-lan`, `wol-service`) |
 | `WHITEBOARD_JWT_SECRET` | ✅ | – | Shared secret between Nextcloud and the Whiteboard server. Generate: `openssl rand -hex 32` | nextcloud |
 | `PAPERLESS_SECRET_KEY` | ✅ | – | Key for signing sessions and tokens. Generate: `openssl rand -hex 32` | paperless |
 | `PAPERLESS_OCR_LANGUAGE` | – | `deu+eng` | OCR languages, joined with `+` | paperless |
