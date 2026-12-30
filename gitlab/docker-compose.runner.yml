@@ -1,0 +1,112 @@
+# GitLab Runner – runs the CI/CD jobs of GitLab, e.g. to build Docker images for the registry
+# Upstream: https://gitlab.com/gitlab-org/gitlab-runner
+# Requires: a running GitLab, network egress (stack npmplus or remote-host)
+# Updates: manual – the runner should have the same major.minor version as GitLab
+
+x-required:
+  - ${APP_DOMAIN:?domain of GitLab, same as in the gitlab stack}
+  - ${RUNNER_VERSION:?image tag matching the GitLab version, e.g. alpine-v18.0.0}
+  - ${GITLAB_RUNNER_TOKEN:?glrt-..., create the runner in GitLab first}
+
+x-base: &base
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+x-hardened: &hardened
+  <<: *base
+  cap_drop:
+    - ALL
+
+services:
+  runner:
+    <<: *hardened
+    image: gitlab/gitlab-runner:${RUNNER_VERSION}
+    depends_on:
+      dind:
+        condition: service_healthy
+    environment:
+      TZ: ${TZ:-Europe/Berlin}
+    configs:
+      - source: runner-config
+        target: /etc/gitlab-runner/config.toml
+    volumes:
+      - runner-data:/etc/gitlab-runner   # ID of this runner, so GitLab recognizes it after an update
+      - dind-socket:/run/dind   # shared with dind on purpose: its Docker API, without a network port
+    networks:
+      egress:   # fetches jobs from GitLab's public domain
+        gw_priority: 1
+    healthcheck:   # metrics endpoint, only reachable inside the container
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9252/metrics"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    pids_limit: 200
+    mem_limit: 256m
+    labels:
+      # Compose doesn't recreate the container for a changed inline config, only for a changed label.
+      # Raise the number when you change runner-config or the token
+      config.version: "1 ${APP_DOMAIN}"
+
+  # Docker of its own for the jobs. They don't see the containers, images and volumes of the host,
+  # and all jobs together stay within the limits below
+  dind:
+    <<: *base
+    image: docker:29-dind
+    command: ["dockerd", "--host=unix:///run/dind/docker.sock"]
+    environment:
+      DOCKER_HOST: unix:///run/dind/docker.sock   # for the healthcheck and docker exec
+    volumes:
+      - dind-data:/var/lib/docker
+      - dind-socket:/run/dind
+    networks:
+      egress:   # the jobs' way out: GitLab, registry, Docker Hub, packages
+        gw_priority: 1
+    healthcheck:
+      test: ["CMD", "docker", "version"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    privileged: true   # a Docker daemon can't run without it. So only trusted projects may use the runner
+    security_opt: []   # replaces the anchor: no-new-privileges would be passed on to the jobs and break sudo
+    pids_limit: 4096
+    mem_limit: 4g
+
+configs:
+  runner-config:
+    content: |
+      concurrent = 1   # jobs at the same time
+      check_interval = 5
+      listen_address = "127.0.0.1:9252"   # for the healthcheck
+
+      [[runners]]
+        name = "docker"
+        url = "https://${APP_DOMAIN}"
+        token = "${GITLAB_RUNNER_TOKEN}"
+        executor = "docker"
+        request_concurrency = 2   # avoids delays with GitLab's long polling, recommended by the runner
+        [runners.feature_flags]
+          FF_NETWORK_PER_BUILD = true   # own network per job, the job reaches its services by name
+        [runners.docker]
+          host = "unix:///run/dind/docker.sock"
+          image = "alpine:3"
+          # Jobs run unprivileged, only the docker:dind service for building images is privileged
+          privileged = false
+          services_privileged = true
+          allowed_privileged_services = ["docker:dind", "docker:*-dind"]
+          volumes = ["/certs/client", "/cache"]
+
+volumes:
+  runner-data:
+  dind-data:
+  dind-socket:
+
+networks:
+  egress:
+    name: ${EGRESS_NETWORK:-egress}
+    external: true

@@ -1,4 +1,4 @@
-# GitLab CE – git hosting with merge requests, issues, CI/CD and container registry
+# GitLab CE – git hosting with merge requests, issues and CI/CD
 # Upstream: https://gitlab.com/gitlab-org/omnibus-gitlab
 # Requires: networks npm-proxy and egress (stack npmplus)
 # Updates: manual – upgrades must follow GitLab's upgrade path, one required stop at a time

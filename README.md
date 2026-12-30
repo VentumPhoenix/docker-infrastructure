@@ -33,7 +33,7 @@ The repository is public to back up and version the configuration, and as inspir
 | [mealie](mealie/) | Apps | Recipe manager with meal planner and shopping lists | – |
 | [tandoor](tandoor/) | Apps | Recipe manager with meal planning and nutrition data | – |
 | [code-server](code-server/) | Apps | VS Code in the browser, behind Authentik | – |
-| [gitlab](gitlab/) | Apps | Git hosting with merge requests, issues and CI/CD | – |
+| [gitlab](gitlab/) | Apps | Git hosting with merge requests, issues and CI/CD | `registry`, `runner` (runs CI/CD jobs, on any host) |
 | [fireshare](fireshare/) | Apps | Share game clips and videos with a link | – |
 | [fredy](fredy/) | Apps | Flat hunting: searches property portals, your own LLM rates every new listing | – |
 | [invoiceninja](invoiceninja/) | Apps | Invoices, quotes, payments and time tracking with a client portal | – |

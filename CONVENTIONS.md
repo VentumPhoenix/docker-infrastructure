@@ -144,6 +144,7 @@ Standard features:
 | RDP | `rdp` | `patchmon` stack: in-browser RDP for Windows hosts via guacd |
 | OIDC login | `oidc` | `gotify` stack: login via Authentik (OIDC), with `egress` for the token exchange and the client secret as a file |
 | VPN | `vpn` | `sillytavern` stack: outgoing requests through a WireGuard VPN (Gluetun) |
+| Container registry | `registry` | `gitlab` stack: registry for Docker images on its own domain |
 | Wake-on-LAN | `wake-on-lan` | `rdpgw` stack: start page that wakes sleeping PCs through the `wol-service` in their LAN |
 | TeamSpeak 6 | `ts6` | `teamspeak` stack: TeamSpeak 6 beta server instead of TeamSpeak 3, with its own volume |
 
@@ -679,7 +680,7 @@ On remote hosts, the `remote-host` stack creates the same four networks with the
 
 ### Docker socket
 
-**`/var/run/docker.sock` is never mounted directly**, except in `socket-proxy` itself, in **Dockhand** and in its agent **Hawser**. They deploy stacks and need write access, which the socket proxy deliberately doesn't allow. No other service gets this exception. Anything that needs the Docker API (AutoKuma, Homepage, Beszel agent …) joins the `socket-proxy` network and uses:
+**`/var/run/docker.sock` is never mounted directly**, except in `socket-proxy` itself, in **Dockhand** and in its agent **Hawser**. They deploy stacks and need write access, which the socket proxy deliberately doesn't allow. No other service gets this exception. A service that has to **start** containers, such as a CI runner, brings its own Docker daemon (`docker:dind`) instead, see `gitlab/docker-compose.runner.yml`. Anything else that needs the Docker API (AutoKuma, Homepage, Beszel agent …) joins the `socket-proxy` network and uses:
 
 ```yaml
 DOCKER_HOST: tcp://${SOCKET_PROXY_HOST:-socket-proxy}:${SOCKET_PROXY_PORT:-2375}
@@ -821,7 +822,7 @@ Labels go **only on the service that is served** (usually `app`). They always co
 | `npm.proxy.auth_request` | `"authentik"` if the app has no login of its own and is worth protecting, always with a comment above it (see below). Comes right after `scheme`. Forward auth covers the **whole host** – to exempt a path (e.g. an API), add a custom location with `auth_request: "none"` (see below). |
 | `npm.proxy.location.<n>.*` | Custom NPMplus location on one proxy host (npmplus-docker-sync): `path` is required, plus `type`, `forward_scheme`, `forward_host`, `forward_port`, `auth_request`, `auth_request_fallback`, `location_config`. A location inherits everything it does not set from the host. `auth_request: "none"` exempts that path from the host's forward auth. |
 | `npm.proxy.advanced.config` | only for nginx settings the other labels can't express (timeouts, buffering, body size), with a comment saying why. Never for forward auth, that's what `auth_request` is for. `$` must be written as `$$`. |
-| Additional services | if a stack serves more than one domain (e.g. Collabora next to Nextcloud), every served service gets its own `npm.proxy.*` and `kuma.*` labels. `homepage.*` only on the main service. |
+| Additional services | if a stack serves more than one domain (e.g. Collabora next to Nextcloud), every served service gets its own `npm.proxy.*` and `kuma.*` labels. If one service serves several apps under different domains (e.g. GitLab and its registry), the further ones are numbered: `npm.1.proxy.*`. `homepage.*` only on the main service. |
 | `kuma.<id>.…` | `<id>` = stack/folder name (`kuma.uptime-kuma…`, `kuma.npmplus…`) |
 | `kuma.<id>.http.url` | health endpoint if available (`/api/health`), otherwise the start page |
 | `kuma.<id>.http.parent_name` | ID of the Kuma group, matching `homepage.group` (see below) |

@@ -31,6 +31,7 @@ Public domains of further services in a stack. Pattern: `<SERVICE>_DOMAIN`, with
 | `DIRECTUS_DOMAIN` | ✅ | – | Domain of the Directus CMS | website |
 | `PRETIX_DOMAIN` | ◐ variant `pretix` | – | Domain of the booking system and shop | website |
 | `PAPERLESS_GPT_DOMAIN` | ◐ variant `ai-ocr` | – | Domain of the paperless-gpt UI | paperless |
+| `REGISTRY_DOMAIN` | ◐ variant `registry` | – | Domain of the container registry | gitlab |
 
 ## Shared networks
 
@@ -209,6 +210,8 @@ Accounts an automation tool uses to log into an app. Pattern: `<APP>_SERVICE_USE
 | `CODE_SERVER_WORKSPACE` | – | `app-workspace` (volume) | Project folder; a host path (owned by UID 1000) replaces the volume | code-server |
 | `GITLAB_ROOT_PASSWORD` | ✅ | – | Password of the root user, only used on the first start | gitlab |
 | `GITLAB_SSH_PORT` | – | `2222` | Host port for git over SSH | gitlab |
+| `GITLAB_RUNNER_TOKEN` | ◐ `runner` | – | Token of the runner (`glrt-…`), shown once when you create it in GitLab | gitlab (`runner`) |
+| `RUNNER_VERSION` | ◐ `runner` | – | Image tag of the runner, same major.minor version as GitLab, e.g. `alpine-v18.0.1` | gitlab (`runner`) |
 | `WAZUH_INDEXER_PASSWORD` | ✅ | – | Password of the indexer user `admin`, must match its hash in `internal_users.yml` | wazuh |
 | `WAZUH_DASHBOARD_PASSWORD` | ✅ | – | Password of the indexer user `kibanaserver`, must match its hash in `internal_users.yml` | wazuh |
 | `WAZUH_API_PASSWORD` | ✅ | – | Password of the API user `wazuh-wui`, must match `wazuh.yml`. 8–64 chars, upper/lower case, digit, symbol | wazuh |
