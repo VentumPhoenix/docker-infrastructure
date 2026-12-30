@@ -37,6 +37,7 @@ The repository is public to back up and version the configuration, and as inspir
 | [fireshare](fireshare/) | Apps | Share game clips and videos with a link | – |
 | [fredy](fredy/) | Apps | Flat hunting: searches property portals, your own LLM rates every new listing | – |
 | [invoiceninja](invoiceninja/) | Apps | Invoices, quotes, payments and time tracking with a client portal | – |
+| [nojoin](nojoin/) | Apps | Meeting recorder: transcripts, speakers and notes on your own server | `gpu` |
 | [teamspeak](teamspeak/) | Apps | Voice chat server (TeamSpeak 3), clients connect directly | `ts6` |
 | [website](website/) | Apps | Template: website + Directus CMS, optional pretix for bookings and shop | `pretix` |
 

@@ -15,7 +15,7 @@ Every variable used in any stack is listed here. **Same purpose → same name**,
 | Variable | Req. | Default | Description | Used in |
 |---|---|---|---|---|
 | `APP_DOMAIN` | ✅ | – | Public domain of the stack's main service, without `https://` | every stack |
-| `APP_VERSION` | ◐ if used | – | Image tag, when several services share one image or upgrades must go version by version | authentik, nextcloud, gitlab, wazuh |
+| `APP_VERSION` | ◐ if used | – | Image tag, when several services share one image or upgrades must go version by version | authentik, nextcloud, gitlab, wazuh, nojoin |
 | `TZ` | – | `Europe/Berlin` | Time zone of the containers | every stack except hastebin and netbird |
 | `PUID` | – | `1000` | User ID the app runs as (only images that support it) | homepage, paperless, heimdall, mealie, fireshare |
 | `PGID` | – | `1000` | Group ID the app runs as | homepage, paperless, heimdall, mealie, fireshare |
@@ -52,7 +52,7 @@ Per stack: each stack can set its own value.
 
 | Variable | Req. | Default | Description | Used in |
 |---|---|---|---|---|
-| `INTERNAL_NET_SIZE` | – | `28` | Size of the stack's `internal` network as prefix length (`28` = up to 13 containers, `27` = 29). Docker picks a free block of that size (needs Docker 29, see CONVENTIONS § 10) | authentik, dockhand, fredy, hastebin, llama-swap (qwen-proxy), invoiceninja, mealie, nextcloud, paperless, patchmon, semaphore, sillytavern (vpn), tandoor, uptime-kuma, wazuh, website |
+| `INTERNAL_NET_SIZE` | – | `28` | Size of the stack's `internal` network as prefix length (`28` = up to 13 containers, `27` = 29). Docker picks a free block of that size (needs Docker 29, see CONVENTIONS § 10) | authentik, dockhand, fredy, hastebin, llama-swap (qwen-proxy), invoiceninja, mealie, nextcloud, nojoin, paperless, patchmon, semaphore, sillytavern (vpn), tandoor, uptime-kuma, wazuh, website |
 | `EGRESS_NET_SIZE` | – | `28` | Size of the stack-local `egress` network of `influxdb/docker-compose.telegraf.yml` (hosts without `npmplus`) | influxdb |
 
 ## NetBird (remote hosts)
@@ -69,7 +69,7 @@ Per stack: each stack can set its own value.
 
 | Variable | Req. | Default | Description | Used in |
 |---|---|---|---|---|
-| `DB_PASSWORD` | ✅ | – | Password of the stack's own database. Generate: `openssl rand -hex 32` | authentik, dockhand, nextcloud, paperless, mealie, tandoor, semaphore, patchmon, invoiceninja |
+| `DB_PASSWORD` | ✅ | – | Password of the stack's own database. Generate: `openssl rand -hex 32` | authentik, dockhand, nextcloud, paperless, mealie, tandoor, semaphore, patchmon, invoiceninja, nojoin |
 | `REDIS_PASSWORD` | ✅ | – | Password of the stack's own Redis. Generate: `openssl rand -hex 32` | patchmon |
 | `DB_ROOT_PASSWORD` | ✅ | – | Root password of the database, only for images that need one. Generate: `openssl rand -hex 32` | nextcloud |
 | `DIRECTUS_DB_PASSWORD` | ✅ | – | Database password of Directus (stacks with more than one database use `<APP>_DB_PASSWORD`) | website |
@@ -109,6 +109,9 @@ OIDC client of an app at Authentik. Pattern: `<APP>_OIDC_CLIENT_ID` / `<APP>_OID
 | `GOTIFY_OIDC_ISSUER` | ◐ variant `oidc` | – | Issuer exactly as Authentik shows it ("OpenID Configuration Issuer"), e.g. `https://auth.example.com/application/o/gotify/` | gotify |
 | `GOTIFY_OIDC_CLIENT_ID` | ◐ variant `oidc` | – | Client ID of the Authentik provider | gotify |
 | `GOTIFY_OIDC_CLIENT_SECRET` | ◐ variant `oidc` | – | Client secret of the Authentik provider (reaches the container as a file) | gotify |
+| `NOJOIN_OIDC_ISSUER` | – | – | Issuer exactly as Authentik shows it ("OpenID Configuration Issuer"), e.g. `https://auth.example.com/application/o/nojoin/`. Set all three or none | nojoin |
+| `NOJOIN_OIDC_CLIENT_ID` | – | – | Client ID of the Authentik provider | nojoin |
+| `NOJOIN_OIDC_CLIENT_SECRET` | – | – | Client secret of the Authentik provider | nojoin |
 
 ## Metrics (InfluxDB)
 
@@ -259,13 +262,17 @@ Accounts an automation tool uses to log into an app. Pattern: `<APP>_SERVICE_USE
 | `INVOICENINJA_APP_KEY` | ✅ | – | Encryption key of the app (Laravel `APP_KEY`). Never change it after setup. Generate: `echo "base64:$(openssl rand -base64 32)"` | invoiceninja |
 | `INVOICENINJA_ADMIN_EMAIL` | ✅ | – | Email (login) of the first admin, created on the first start | invoiceninja |
 | `INVOICENINJA_ADMIN_PASSWORD` | ✅ | – | Password of the first admin, only used on the first start, but must stay set | invoiceninja |
+| `NOJOIN_FIRST_RUN_PASSWORD` | ✅ | – | Password for the setup wizard, only used until the first account exists. Generate: `openssl rand -hex 16` | nojoin |
+| `NOJOIN_AI_ENDPOINT` | – | `https://api.openai.com/v1` | Base URL of an OpenAI-compatible API including `/v1` for notes and chat, e.g. llama-swap | nojoin |
+| `NOJOIN_AI_API_KEY` | – | – | API key of that endpoint (for llama-swap: `LLAMA_SWAP_API_KEY`) | nojoin |
+| `NOJOIN_TRANSCRIPTION_API_KEY` | – | – | API key of an OpenAI-compatible speech-to-text service, for servers without a GPU | nojoin |
 
 ## Infrastructure (`npmplus` and `remote-host`)
 
 | Variable | Req. | Default | Description |
 |---|---|---|---|
 | `DOCKER_GID` | ✅ | – | Group ID of the Docker socket on the host: `ls -ln /var/run/docker.sock`. Also used by `remote-host` and `influxdb/docker-compose.telegraf.yml`, which bring their own socket proxy |
-| `NPM_PROXY_NET_PREFIX` | – | `172.30.0` | First three octets of the `npm-proxy` subnet. Change only if it collides. Also used by `gitlab`, `patchmon`, `gotify`, `invoiceninja`, `netbird` and `nextcloud` (trusted proxy) |
+| `NPM_PROXY_NET_PREFIX` | – | `172.30.0` | First three octets of the `npm-proxy` subnet. Change only if it collides. Also used by `gitlab`, `patchmon`, `gotify`, `invoiceninja`, `netbird`, `nextcloud` and `nojoin` (trusted proxy) |
 | `NPM_PROXY_BRIDGE` | – | `br-npm` | Name of the Linux bridge of `npm-proxy` (used by `firewall`, max. 15 characters) |
 | `SOCKET_PROXY_NET_PREFIX` | – | `172.31.0` | First three octets of the `socket-proxy` subnet. Also used by the Beszel `agent` variant, which runs in the host network and has to reach the socket proxy by IP |
 | `SOCKET_PROXY_BRIDGE` | – | `br-sockprx` | Name of the Linux bridge of `socket-proxy` (max. 15 characters) |

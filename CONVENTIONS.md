@@ -146,6 +146,7 @@ Standard features:
 | VPN | `vpn` | `sillytavern` stack: outgoing requests through a WireGuard VPN (Gluetun) |
 | Container registry | `registry` | `gitlab` stack: registry for Docker images on its own domain |
 | Wake-on-LAN | `wake-on-lan` | `rdpgw` stack: start page that wakes sleeping PCs through the `wol-service` in their LAN |
+| GPU | `gpu` | `nojoin` stack: speech recognition on an NVIDIA GPU instead of the CPU |
 | TeamSpeak 6 | `ts6` | `teamspeak` stack: TeamSpeak 6 beta server instead of TeamSpeak 3, with its own volume |
 
 New features get a short, lowercase name and are added to this table.
