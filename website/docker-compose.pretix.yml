@@ -211,6 +211,9 @@ services:
       npm.proxy.domains: ${PRETIX_DOMAIN}
       npm.proxy.port: "80"
       npm.proxy.scheme: "http"
+      # The website opens the booking in an iframe. pretix decides itself which pages may be
+      # framed (only the widget ones). The NPMplus default SAMEORIGIN would leave it empty.
+      npm.proxy.x_frame_options: "upstream"
       # Monitoring (AutoKuma)
       kuma.website-pretix.http.name: "Website bookings"
       kuma.website-pretix.http.url: "https://${PRETIX_DOMAIN}/healthcheck/"
