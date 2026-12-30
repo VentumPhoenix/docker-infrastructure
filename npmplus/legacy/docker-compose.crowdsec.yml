@@ -285,7 +285,7 @@ services:
       - /bin/sh
       - -c
       - |
-        until apk add --no-cache iptables >/dev/null 2>&1; do
+        until apk add --no-cache iptables iptables-legacy >/dev/null 2>&1; do
           echo "apk add failed, retrying in 10s"
           sleep 10
         done
