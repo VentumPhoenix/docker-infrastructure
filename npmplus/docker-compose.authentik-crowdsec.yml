@@ -295,10 +295,14 @@ services:
 
         # Desired rules: "<chain> <rule>". Each one is inserted at the top of its chain,
         # so per chain the FIRST line ends up LAST: every DROP must stay above its ACCEPTs.
-        # "nat:<chain>" is a chain of the nat table, all others are in the filter table
-        CHAINS="DOCKER-USER INPUT nat:POSTROUTING"
+        # "nat:<chain>" and "raw:<chain>" are chains of these tables, all others are in the filter table
+        # The nat rule keeps the real source IP on the way into mailcow, so mailcow answers the container
+        # directly. Docker drops packets from another network to a container IP (raw table), so the raw
+        # rule lets these answers pass, but no new connections (--syn)
+        CHAINS="DOCKER-USER INPUT nat:POSTROUTING raw:PREROUTING"
         cat > $$D/rules <<'EOF'
         nat:POSTROUTING -d ${MAILCOW_IPV4_NETWORK:-172.22.1}.0/24 ! -s ${MAILCOW_IPV4_NETWORK:-172.22.1}.0/24 -m addrtype ! --src-type LOCAL -j RETURN
+        raw:PREROUTING -s ${MAILCOW_IPV4_NETWORK:-172.22.1}.0/24 -p tcp ! --syn -j ACCEPT
         DOCKER-USER -i ${NPM_PROXY_BRIDGE:-br-npm} ! -o ${NPM_PROXY_BRIDGE:-br-npm} -j DROP
         DOCKER-USER -i ${NPM_PROXY_BRIDGE:-br-npm} ! -o ${NPM_PROXY_BRIDGE:-br-npm} -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
         DOCKER-USER -i ${NPM_PROXY_BRIDGE:-br-npm} ! -o ${NPM_PROXY_BRIDGE:-br-npm} -s ${NPM_PROXY_NET_PREFIX:-172.30.0}.2 -j ACCEPT
@@ -352,8 +356,8 @@ services:
         EOF
         chmod +x /usr/local/bin/fw-health
 
-        tbl() { case $$1 in nat:*) echo "-t nat" ;; esac; }   # table option of a chain
-        chn() { echo "$${1#nat:}"; }                          # chain name without the table
+        tbl() { case $$1 in *:*) echo "-t $${1%%:*}" ;; esac; }   # table option of a chain
+        chn() { echo "$${1#*:}"; }                               # chain name without the table
         cleanup() {   # $$1: chains, $$2 (optional): regex of rules to keep
           for c in $$1; do
             $$IPT $$(tbl $$c) -S $$(chn $$c) | grep -- "--comment $$TAG" | sed 's/^-A/-D/' \
