@@ -15,7 +15,7 @@ Every variable used in any stack is listed here. **Same purpose → same name**,
 | Variable | Req. | Default | Description | Used in |
 |---|---|---|---|---|
 | `APP_DOMAIN` | ✅ | – | Public domain of the stack's main service, without `https://` | every stack |
-| `APP_VERSION` | ◐ if used | – | Image tag, when several services share one image or upgrades must go version by version | authentik, nextcloud, gitlab, wazuh, nojoin |
+| `APP_VERSION` | ◐ if used | – | Image tag, when several services share one image or upgrades must go version by version | authentik, nextcloud, gitlab, wazuh, nojoin, openviking |
 | `TZ` | – | `Europe/Berlin` | Time zone of the containers | every stack except hastebin and netbird |
 | `PUID` | – | `1000` | User ID the app runs as (only images that support it) | homepage, paperless, heimdall, mealie, fireshare |
 | `PGID` | – | `1000` | Group ID the app runs as | homepage, paperless, heimdall, mealie, fireshare |
@@ -52,7 +52,7 @@ Per stack: each stack can set its own value.
 
 | Variable | Req. | Default | Description | Used in |
 |---|---|---|---|---|
-| `INTERNAL_NET_SIZE` | – | `28` | Size of the stack's `internal` network as prefix length (`28` = up to 13 containers, `27` = 29). Docker picks a free block of that size (needs Docker 29, see CONVENTIONS § 10) | authentik, dockhand, fredy, hastebin, llama-swap (qwen-proxy), invoiceninja, mealie, nextcloud, nojoin, paperless, patchmon, semaphore, sillytavern (vpn), tandoor, uptime-kuma, wazuh, website |
+| `INTERNAL_NET_SIZE` | – | `28` | Size of the stack's `internal` network as prefix length (`28` = up to 13 containers, `27` = 29). Docker picks a free block of that size (needs Docker 29, see CONVENTIONS § 10) | authentik, dockhand, fredy, hastebin, llama-swap (qwen-proxy), invoiceninja, mealie, nextcloud, nojoin, openviking, paperless, patchmon, semaphore, sillytavern (vpn), tandoor, uptime-kuma, wazuh, website |
 | `EGRESS_NET_SIZE` | – | `28` | Size of the stack-local `egress` network of `influxdb/docker-compose.telegraf.yml` (hosts without `npmplus`) | influxdb |
 
 ## NetBird (remote hosts)
@@ -92,7 +92,7 @@ DB name and DB user are not variables. They are hard-coded in the compose file (
 | Variable | Req. | Default | Description | Used in |
 |---|---|---|---|---|
 | `AUTHENTIK_URL` | ◐ variant `authentik` / OIDC apps | – | Full URL of Authentik including scheme and port, e.g. `https://auth.example.com:443`. Used by NPMplus for forward auth and by apps for OIDC | npmplus, grafana |
-| `GOTIFY_URL` | – | – | Full URL of Gotify without a trailing slash, e.g. `https://gotify.example.com`, for stacks that send pushes. Only together with the application token of the stack | fredy |
+| `GOTIFY_URL` | – | – | Full URL of Gotify without a trailing slash, e.g. `https://gotify.example.com`, for stacks that send pushes. Only together with the application token of the stack | fredy, openviking |
 
 ## Login via Authentik (OIDC)
 
@@ -266,6 +266,16 @@ Accounts an automation tool uses to log into an app. Pattern: `<APP>_SERVICE_USE
 | `NOJOIN_AI_ENDPOINT` | – | `https://api.openai.com/v1` | Base URL of an OpenAI-compatible API including `/v1` for notes and chat, e.g. llama-swap | nojoin |
 | `NOJOIN_AI_API_KEY` | – | – | API key of that endpoint (for llama-swap: `LLAMA_SWAP_API_KEY`) | nojoin |
 | `NOJOIN_TRANSCRIPTION_API_KEY` | – | – | API key of an OpenAI-compatible speech-to-text service, for servers without a GPU | nojoin |
+| `OPENVIKING_ROOT_KEY` | ✅ | – | Root key, only for managing accounts (reaches the container as a file). Generate: `openssl rand -hex 32` | openviking |
+| `OPENVIKING_AI_ENDPOINT` | ✅ | – | Base URL of the OpenAI-compatible API that extracts and tidies up memories, including `/v1`, e.g. llama-swap | openviking |
+| `OPENVIKING_AI_API_KEY` | ✅ | – | API key of that endpoint (for llama-swap: `LLAMA_SWAP_API_KEY`) | openviking |
+| `OPENVIKING_AI_MODEL` | – | `moe` | Model id at that endpoint | openviking |
+| `OPENVIKING_API_KEY` | – | – | Your personal key, created after the first start. Without it, nothing is tidied up | openviking |
+| `OPENVIKING_LANGUAGE` | – | `de` | Language of the memories | openviking |
+| `OPENVIKING_EMBED_THREADS` | – | `4` | CPU threads for the search model | openviking |
+| `OPENVIKING_NIGHTLY_TIME` | – | `03:30` | Start of the nightly run (HH:MM) | openviking |
+| `OPENVIKING_NIGHTLY_MAX_DELETE` | – | `30` | The nightly run is undone if the LLM deletes more than this percentage of the files | openviking |
+| `OPENVIKING_GOTIFY_TOKEN` | – | – | Token of a Gotify application for the nightly report. Only together with `GOTIFY_URL` | openviking |
 
 ## Infrastructure (`npmplus` and `remote-host`)
 

@@ -29,6 +29,7 @@ The repository is public to back up and version the configuration, and as inspir
 | [paperless](paperless/) | Apps | Document management with OCR and full-text search | `tika`, `ai-ocr` |
 | [sillytavern](sillytavern/) | Apps | LLM chat frontend, API requests optionally through a VPN | `vpn` |
 | [llama-swap](llama-swap/) | Apps | Local LLM server (llama.cpp) with GPU, models switch on demand | `qwen-proxy` |
+| [openviking](openviking/) | Apps | Second brain: shared memory for all AI agents and chats (MCP), tidied up every night by your own LLM | – |
 | [hastebin](hastebin/) | Apps | Pastebin for code snippets | – |
 | [mealie](mealie/) | Apps | Recipe manager with meal planner and shopping lists | – |
 | [tandoor](tandoor/) | Apps | Recipe manager with meal planning and nutrition data | – |

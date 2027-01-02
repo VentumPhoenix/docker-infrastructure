@@ -1,0 +1,438 @@
+# OpenViking – shared memory for all AI agents and chats (MCP), tidied up every night by your own LLM
+# Upstream: https://github.com/volcengine/OpenViking · https://github.com/ggml-org/llama.cpp
+# Requires: networks npm-proxy and egress (stack npmplus), an OpenAI-compatible API (e.g. stack llama-swap)
+# Updates: manual – before 1.0, releases every few days and some change the configuration
+
+x-required:
+  - ${APP_DOMAIN:?}
+  - ${APP_VERSION:?image tag, e.g. v0.6.0}
+  - ${OPENVIKING_ROOT_KEY:?}
+  - ${OPENVIKING_AI_ENDPOINT:?base URL including /v1}
+  - ${OPENVIKING_AI_API_KEY:?}
+
+x-base: &base
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+x-hardened: &hardened
+  <<: *base
+  cap_drop:
+    - ALL
+
+services:
+  app:
+    <<: *hardened
+    image: ghcr.io/volcengine/openviking:${APP_VERSION}
+    # OpenViking reads secrets only from its config or the environment. So they are read from the
+    # files here and exist only inside the process, not in "docker inspect"
+    entrypoint:
+      - sh
+      - -c
+      - |
+        export OPENVIKING_ROOT_KEY="$$(cat /run/secrets/root_key)"
+        export OPENVIKING_AI_API_KEY="$$(cat /run/secrets/ai_api_key)"
+        exec openviking-entrypoint
+    depends_on:
+      embed:
+        condition: service_healthy
+    environment:
+      TZ: ${TZ:-Europe/Berlin}
+      OPENVIKING_CONFIG_FILE: /etc/openviking/ov.conf
+      OPENVIKING_PUBLIC_BASE_URL: "https://${APP_DOMAIN}"   # OAuth for Claude needs the public address
+      OPENVIKING_WITH_BOT: "0"   # the built-in chat agent isn't needed, the agents are the clients
+      OPENVIKING_AI_ENDPOINT: ${OPENVIKING_AI_ENDPOINT}
+      OPENVIKING_AI_MODEL: ${OPENVIKING_AI_MODEL:-moe}
+    configs:
+      - source: app-config
+        target: /etc/openviking/ov.conf
+    secrets:
+      - root_key
+      - ai_api_key
+    volumes:
+      - app-data:/app/.openviking
+    networks:
+      npm-proxy:
+      internal:
+        aliases: [app-internal]   # nightly addresses it by this name, see CONVENTIONS § 4
+      egress:   # AI endpoint via its public domain, web pages and Git repos added as resources
+        gw_priority: 1   # default route via egress, npm-proxy has no internet
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:1933/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    pids_limit: 512
+    mem_limit: 2g
+    labels:
+      # Reverse proxy (npmplus-docker-sync). No forward auth: Claude reaches /mcp and the OAuth
+      # paths without a browser. Everything that touches data needs a key or token, open are only
+      # /health, /ready, the API docs and the empty Studio page
+      npm.proxy.domains: ${APP_DOMAIN}
+      npm.proxy.port: "1933"
+      npm.proxy.scheme: "http"
+      # MCP answers are streamed, uploads can be large
+      npm.proxy.advanced.config: |
+        proxy_buffering off;
+        proxy_read_timeout 300s;
+        client_max_body_size 512m;
+      # Monitoring (AutoKuma)
+      kuma.openviking.http.name: "OpenViking"
+      kuma.openviking.http.url: "https://${APP_DOMAIN}/health"
+      kuma.openviking.http.parent_name: "apps"
+      # Dashboard (Homepage)
+      homepage.group: "Apps"
+      homepage.name: "OpenViking"
+      homepage.icon: "mdi-brain"   # Material Design icon, Dashboard Icons has none for OpenViking
+      homepage.href: "https://${APP_DOMAIN}/studio/"
+      homepage.description: "Second brain"
+      # Compose recreates a container for a changed label, but not for a changed inline config.
+      # Raise the number with every change of app-config
+      config.version: "1"
+
+  # Embeddings on the CPU on purpose: every search needs one. On the GPU, each search of an agent
+  # would make llama-swap unload the big model that is answering right now
+  embed:
+    <<: *hardened
+    image: ghcr.io/ggml-org/llama.cpp:server
+    command:
+      - --hf-repo
+      - ggml-org/bge-m3-Q8_0-GGUF   # multilingual, 1024 dimensions, needs no query prefix
+      - --embedding
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      # An input must fit into one batch, 8192 tokens is the limit of the model
+      - --ctx-size
+      - "8192"
+      - --batch-size
+      - "8192"
+      - --ubatch-size
+      - "8192"
+      - --parallel
+      - "1"
+      - --threads
+      - "${OPENVIKING_EMBED_THREADS:-4}"
+    environment:
+      TZ: ${TZ:-Europe/Berlin}
+      LLAMA_CACHE: /cache
+    volumes:
+      - embed-models:/cache
+    networks:
+      internal:
+        aliases: [embed-internal]   # app addresses it by this name, see CONVENTIONS § 4
+      egress:   # downloads the model (635 MB) from Hugging Face on the first start
+        gw_priority: 1   # default route via egress, internal has no internet
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 600s   # first start: model download
+      start_interval: 5s
+    pids_limit: 200
+    mem_limit: 3g
+
+  # Once a night: snapshot, let the LLM merge duplicate memories, snapshot, push a report.
+  # Keeps no data of its own, everything is in the snapshots of OpenViking.
+  nightly:
+    <<: *hardened
+    image: python:3-alpine
+    user: "65534:65534"
+    command: ["python", "/nightly.py"]
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      TZ: ${TZ:-Europe/Berlin}
+      PYTHONUNBUFFERED: "1"
+      OPENVIKING_URL: http://app-internal:1933
+      # Plain env var: only exists after the first start, and a Compose secret can't be optional
+      OPENVIKING_API_KEY: ${OPENVIKING_API_KEY:-}
+      NIGHTLY_TIME: ${OPENVIKING_NIGHTLY_TIME:-03:30}
+      NIGHTLY_MAX_DELETE: ${OPENVIKING_NIGHTLY_MAX_DELETE:-30}
+      # Push (optional)
+      GOTIFY_URL: ${GOTIFY_URL:-}
+      GOTIFY_TOKEN: ${OPENVIKING_GOTIFY_TOKEN:-}
+    configs:
+      - source: nightly-script
+        target: /nightly.py
+    networks:
+      internal:
+      egress:   # Gotify via its public domain
+        gw_priority: 1   # default route via egress, internal has no internet
+    healthcheck:   # fails when the loop hangs
+      test: ["CMD", "python", "/nightly.py", "healthcheck"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    pids_limit: 50
+    mem_limit: 128m
+    labels:
+      config.version: "1"   # raise it with every change of nightly-script, see app
+
+configs:
+  app-config:
+    # $$ on purpose: OpenViking fills in these variables itself when it reads the file
+    content: |
+      {
+        "server": {
+          "host": "0.0.0.0",
+          "port": 1933,
+          "auth_mode": "api_key",
+          "root_api_key": "$${OPENVIKING_ROOT_KEY}",
+          "cors_origins": ["https://${APP_DOMAIN}"]
+        },
+        "oauth": { "enabled": true },
+        "storage": { "workspace": "/app/.openviking/data" },
+        "embedding": {
+          "dense": {
+            "provider": "openai",
+            "api_base": "http://embed-internal:8080/v1",
+            "api_key": "none",
+            "model": "bge-m3",
+            "dimension": 1024
+          },
+          "max_input_tokens": 6000
+        },
+        "vlm": {
+          "provider": "openai",
+          "api_base": "$${OPENVIKING_AI_ENDPOINT}",
+          "api_key": "$${OPENVIKING_AI_API_KEY}",
+          "model": "$${OPENVIKING_AI_MODEL}",
+          "max_concurrent": 1,
+          "timeout": 1800
+        },
+        "output_language_override": "${OPENVIKING_LANGUAGE:-de}"
+      }
+
+  nightly-script:
+    content: |
+      """Tidies up the memories in OpenViking once a night.
+
+      1. snapshot of everything, so nothing can get lost
+      2. OpenViking lets the LLM merge duplicates, for you and for every project ("peer")
+      3. snapshot again, and a push with what changed
+      If the LLM deletes suspiciously much, step 2 is undone right away.
+
+      By hand:  python /nightly.py run            tidy up now
+                python /nightly.py undo <commit>  back to the state of that snapshot
+      """
+      import json
+      import os
+      import signal
+      import sys
+      import time
+      import urllib.error
+      import urllib.parse
+      import urllib.request
+      from datetime import datetime, timedelta
+      from pathlib import Path
+
+      URL = os.environ["OPENVIKING_URL"].rstrip("/")
+      KEY = os.environ["OPENVIKING_API_KEY"].strip()
+      AT = os.environ["NIGHTLY_TIME"]
+      MAX_DELETE = int(os.environ["NIGHTLY_MAX_DELETE"])   # percent of the files
+      ALWAYS_FINE = 3                 # this many deletions are never suspicious
+      TASK_TIMEOUT = 3 * 3600         # per scope, a local LLM needs time
+      HEARTBEAT = Path("/tmp/heartbeat")
+      HEARTBEAT_MAX_AGE = 900
+      GOTIFY_URL = os.environ["GOTIFY_URL"].strip().rstrip("/")
+      GOTIFY_TOKEN = os.environ["GOTIFY_TOKEN"].strip()
+      HOME, SHARED = "viking://~", "viking://resources"
+
+      INSTRUCTION = """Merge memories that say the same thing, and keep the language they are written in.
+      Never lose a fact: host names, paths, versions, dates and reasons stay word for word.
+      If two memories contradict each other and one is clearly newer, keep the newer one and mention the old state in brackets.
+      If it is unclear which one is right, change neither."""
+
+
+      def log(text):
+          print(time.strftime("%Y-%m-%d %H:%M:%S"), text)
+
+
+      def request(url, body, headers, timeout=120):
+          data = None if body is None else json.dumps(body).encode()
+          call = urllib.request.Request(url, data, {"Content-Type": "application/json", **headers})
+          with urllib.request.urlopen(call, timeout=timeout) as reply:
+              return json.loads(reply.read() or b"null")
+
+
+      def api(path, body=None, **query):
+          url = f"{URL}/api/v1/{path}" + ("?" + urllib.parse.urlencode(query) if query else "")
+          try:
+              return request(url, body, {"X-API-Key": KEY})["result"]
+          except urllib.error.HTTPError as error:
+              if error.code == 404:
+                  return None
+              detail = " ".join(error.read(500).decode(errors="replace").split())[:300]
+              raise RuntimeError(f"OpenViking: HTTP {error.code} for {path}: {detail}") from None
+
+
+      def push(title, message, priority):
+          log(f"{title}: {message}")
+          if not (GOTIFY_URL and GOTIFY_TOKEN):
+              return
+          try:
+              request(GOTIFY_URL + "/message", {"title": title, "message": message, "priority": priority},
+                      {"X-Gotify-Key": GOTIFY_TOKEN}, 30)
+          except OSError as error:
+              log(f"push failed: {error}")
+
+
+      def entries(uri, recursive=False):
+          return api("fs/ls", uri=uri, recursive=str(recursive).lower(), node_limit=10000) or []
+
+
+      def files(uri):
+          return sum(not entry["isDir"] for entry in entries(uri, recursive=True))
+
+
+      def scopes():
+          """Your own memories, and those of every project: coding agents file them per Git repo."""
+          found = [f"{HOME}/memories"]
+          for peer in entries(f"{HOME}/peers"):
+              if peer["isDir"]:
+                  found.append(f"{HOME}/peers/{peer['uri'].rstrip('/').rpartition('/')[2]}/memories")
+          return [uri for uri in found if files(uri)]
+
+
+      def snapshot(message, paths):
+          return api("snapshot/commit", {"message": message, "paths": paths})["commit_oid"]
+
+
+      def wait(task_id):
+          deadline = time.time() + TASK_TIMEOUT
+          while time.time() < deadline:
+              HEARTBEAT.touch()
+              task = api(f"tasks/{task_id}")
+              if task and task["status"] in ("completed", "failed", "cancelled"):
+                  return task
+              time.sleep(10)
+          raise RuntimeError(f"no result after {TASK_TIMEOUT // 3600} hours, task {task_id}")
+
+
+      def restore(commit, scope):
+          result = api("snapshot/restore", {"source_commit": commit, "project_dir": scope,
+                                            "message": f"undo nightly, back to {commit[:10]}"})
+          if result and result.get("task_id"):
+              wait(result["task_id"])   # search index of the restored files
+
+
+      def tidy(scope, before):
+          """Lines for the report."""
+          count = files(scope)
+          task = api("compile", {"skill": "memory", "to": scope, "instruction": INSTRUCTION})
+          task = wait(task["task_id"])
+          result = task.get("result") or {}
+          problems = [str(error)[:200] for error in result.get("errors") or []]
+          if task["status"] != "completed":
+              problems.append(f"{task['status']}: {str(task.get('error'))[:200]}")
+          deleted = len(result.get("deletes") or [])
+          name = scope.removeprefix(HOME + "/").removesuffix("/memories").removeprefix("peers/")
+          if deleted > ALWAYS_FINE and deleted * 100 > count * MAX_DELETE:
+              restore(before, scope)
+              return [f"{name}: UNDONE, the LLM wanted to delete {deleted} of {count} files"], True
+          lines = []
+          for sign, key in (("+", "adds"), ("~", "updates"), ("-", "deletes")):
+              lines += [f"  {sign} {uri.rpartition('/memories/')[2]}" for uri in result.get(key) or []]
+          lines += [f"  ! {problem}" for problem in problems]
+          return [f"{name}: {count} files" + ("" if lines else ", nothing to do"), *lines], bool(problems)
+
+
+      def run():
+          todo = scopes()
+          before = snapshot("nightly: before", [SHARED, *todo])
+          if not todo:
+              log("no memories yet")
+              return
+          report, alarm = [], False
+          for scope in todo:
+              log(f"tidying up {scope}")
+              try:
+                  lines, problem = tidy(scope, before)
+              except Exception as error:   # the next project may work
+                  lines, problem = [f"{scope}: {error}"], True
+              report += lines
+              alarm |= problem
+          snapshot("nightly: after", todo)
+          report.append(f"Undo: python /nightly.py undo {before[:12]}")
+          push("Second brain: please check" if alarm else "Second brain tidied up", "\n".join(report), 7 if alarm else 3)
+
+
+      def undo(commit):
+          todo = scopes()
+          now = snapshot("before undo", todo)
+          for scope in todo:
+              restore(commit, scope)
+              log(f"restored {scope}")
+          log(f"done. To take the undo back: python /nightly.py undo {now[:12]}")
+
+
+      def sleep_until(at):
+          hour, minute = map(int, at.split(":"))
+          now = datetime.now()
+          target = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+          if target <= now:
+              target += timedelta(days=1)
+          log(f"next run {target:%Y-%m-%d %H:%M}")
+          while datetime.now() < target:
+              HEARTBEAT.touch()
+              time.sleep(60)
+
+
+      def main():
+          signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))   # PID 1 would ignore "docker stop"
+          HEARTBEAT.touch()
+          if not KEY:
+              log("OPENVIKING_API_KEY is empty, nothing is tidied up yet. Create the account as "
+                  "described in the README, set the key in .env and redeploy the stack")
+          while True:
+              sleep_until(AT)
+              if not KEY:
+                  continue
+              try:
+                  run()
+              except Exception as error:   # OpenViking or the AI server is away
+                  push("Second brain: nightly run failed", str(error), 7)
+
+
+      if sys.argv[1:] == ["healthcheck"]:
+          sys.exit(time.time() - HEARTBEAT.stat().st_mtime > HEARTBEAT_MAX_AGE)
+      elif sys.argv[1:] == ["run"]:
+          run()
+      elif sys.argv[1:2] == ["undo"] and len(sys.argv) == 3:
+          undo(sys.argv[2])
+      elif sys.argv[1:]:
+          sys.exit(__doc__)
+      else:
+          main()
+
+secrets:
+  root_key:
+    environment: OPENVIKING_ROOT_KEY
+  ai_api_key:
+    environment: OPENVIKING_AI_API_KEY
+
+volumes:
+  app-data:
+  embed-models:
+
+networks:
+  npm-proxy:
+    name: ${NPM_PROXY_NETWORK:-npm-proxy}
+    external: true
+  internal:
+    internal: true
+    ipam:
+      config:
+        - subnet: 0.0.0.0/${INTERNAL_NET_SIZE:-28}   # size only, Docker picks a free block (CONVENTIONS § 10)
+  egress:
+    name: ${EGRESS_NETWORK:-egress}
+    external: true
