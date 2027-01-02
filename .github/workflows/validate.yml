@@ -48,8 +48,14 @@ jobs:
             example="$dir/.env$component.example"
             [ -f "$example" ] || example="$dir/.env.example"
             make_env "$example"
+            # Override files only add to a compose file from elsewhere (mailcow), so on their
+            # own they have no images and their variables are unknown here
+            case "$file" in
+              *.override.yml) flags="--no-consistency --no-interpolate" ;;
+              *)              flags="" ;;
+            esac
 
-            if out=$(docker compose -f "$file" --env-file "$env" config -q 2>&1); then
+            if out=$(docker compose -f "$file" --env-file "$env" config -q $flags 2>&1); then
               if [ -n "$out" ]; then
                 echo "::warning file=$file::$(echo "$out" | tr '\n' ' ')"
               fi

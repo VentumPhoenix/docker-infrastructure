@@ -82,6 +82,7 @@ Check with `docker version` and `docker compose version`. Dockhand runs Compose 
 - **[Dockhand](https://github.com/Finsys/dockhand):** deploys and updates the stacks. Every stack is a single compose file, so it can be deployed through Dockhand as is.
 - **[NPMplus](https://github.com/ZoeyVid/NPMplus):** reverse proxy with automatic certificates, HTTP/3 and a built-in CrowdSec bouncer.
 - **[UrBackup](https://github.com/uroni/urbackup_backend):** backs up all hosts and Windows computers to a separate machine. It's not a stack; [`urbackup`](urbackup/) holds the scripts that connect new devices.
+- **[mailcow](https://github.com/mailcow/mailcow-dockerized):** mail server with its own folder and update script. It's not a stack; [`mailcow`](mailcow/) holds the file that connects it to Dockhand, Uptime Kuma and Homepage.
 - **[npmplus-docker-sync](https://github.com/VentumPhoenix/npmplus-docker-sync):** creates NPMplus proxy hosts from container labels.
 
 ## Getting started

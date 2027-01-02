@@ -22,7 +22,7 @@ x-hardened: &hardened
 
 services:
   app:
-    # Entrypoint drops to user dockhand (uid 1001), so no *hardened
+    # Runs as root, it needs the Docker socket and the files of all stacks, so no *hardened
     <<: *base
     image: fnsys/dockhand:latest
     depends_on:
@@ -40,6 +40,9 @@ services:
       # Exception: stack folders on the host, mounted at the same path inside and outside,
       # so relative bind mounts in the deployed stacks resolve correctly
       - ${DOCKHAND_STACKS_DIR:-/opt/stacks}:${DOCKHAND_STACKS_DIR:-/opt/stacks}
+      # mailcow lives in its own folder outside of the stack folders (see ../mailcow/).
+      # Without a mailcow this is an empty volume.
+      - ${DOCKHAND_MAILCOW_DIR:-app-mailcow}:${DOCKHAND_MAILCOW_DIR:-/mnt/mailcow}
     networks:
       npm-proxy:
       internal:
@@ -98,6 +101,7 @@ secrets:
 
 volumes:
   app-data:
+  app-mailcow:
   postgres-data:
 
 networks:

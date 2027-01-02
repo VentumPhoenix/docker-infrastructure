@@ -1,0 +1,36 @@
+# mailcow – mail server with webmail, calendars and contacts
+# Upstream: https://github.com/mailcow/mailcow-dockerized
+# Requires: an installed mailcow, this file goes next to its docker-compose.yml (see README)
+# Updates: manual – only with mailcow's own update.sh
+
+# Compose merges this file into mailcow's docker-compose.yml. Only list services that need
+# a label: if mailcow drops a service that is listed here, nothing starts anymore.
+
+services:
+  nginx-mailcow:
+    labels:
+      # No npm.proxy.* labels: the proxy host is set up by hand (see README)
+      # Monitoring (AutoKuma)
+      kuma.mailcow.http.name: "mailcow"
+      kuma.mailcow.http.url: "https://${MAILCOW_HOSTNAME}"
+      kuma.mailcow.http.parent_name: "apps"
+      # Dashboard (Homepage)
+      homepage.group: "Apps"
+      homepage.name: "mailcow"
+      homepage.icon: "mailcow"
+      homepage.href: "https://${MAILCOW_HOSTNAME}"
+      homepage.description: "Mail server"
+
+  # The three images without a fixed version. Dockhand must not update them on its own,
+  # all other images are pinned by mailcow.
+  mysql-mailcow:
+    labels:
+      dockhand.update: "false"
+
+  redis-mailcow:
+    labels:
+      dockhand.update: "false"
+
+  memcached-mailcow:
+    labels:
+      dockhand.update: "false"

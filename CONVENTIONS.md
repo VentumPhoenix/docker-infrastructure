@@ -98,6 +98,8 @@ The layers in detail:
 
 **Exception – `urbackup`:** this folder has no compose file, because the backup server runs outside of the Docker hosts (see [§ 11](#11-volumes)). It only holds the scripts that connect new devices, including PowerShell scripts for Windows computers.
 
+**Exception – `mailcow`:** mailcow brings its own compose file and update script, so this folder only has a `docker-compose.override.yml` that adds our labels to it. It has no `.env.example`, because its only variable comes from mailcow's own `mailcow.conf`. It's the only override file in this repository.
+
 - **Folder name = stack name = Compose project name.** It is lowercase kebab-case and named after the product: `uptime-kuma`, `npmplus`, `authentik`.
 - The file is called `docker-compose.yml`, not `compose.yaml`. That is what Dockhand and the other stacks expect.
 - Only `.env.example` and `.env.<component>.example` go into Git. Real `.env` files are listed in `.gitignore`.
@@ -114,6 +116,7 @@ If a stack can't be deployed through Dockhand, or only with restrictions, its `R
 | `dockhand` | can't deploy or update itself reliably. Always deployed and updated by hand. |
 | `wazuh` | needs its certificates and config files from the upstream repository. One-time setup by hand, then Dockhand can deploy it. |
 | `remote-host` | brings Hawser, so it must run before Dockhand can reach the host. Always deployed and updated by hand on that host. |
+| `mailcow` | is installed and updated with mailcow's own scripts. Dockhand can start, stop and deploy it once it's connected (see its [README](mailcow/README.md)). |
 
 ### Variants
 

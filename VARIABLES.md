@@ -160,6 +160,8 @@ Accounts an automation tool uses to log into an app. Pattern: `<APP>_SERVICE_USE
 | `BESZEL_AGENT_KEY` | ◐ variant `agent`, profile `beszel` | – | Public key of the hub, shown in the Beszel UI when adding a system | beszel, remote-host |
 | `BESZEL_AGENT_TOKEN` | ◐ variant `agent`, profile `beszel` | – | Registration token from the Beszel UI | beszel, remote-host |
 | `DOCKHAND_STACKS_DIR` | – | `/opt/stacks` | Folder on the host with the stack folders Dockhand deploys | dockhand |
+| `DOCKHAND_MAILCOW_DIR` | – | `app-mailcow` (empty volume) | Folder of a mailcow on the same host (e.g. `/opt/mailcow-dockerized`), so Dockhand can manage it | dockhand |
+| `MAILCOW_HOSTNAME` | ✅ | – | Public name of the mail server. Comes from mailcow's own `mailcow.conf`, don't set it again | mailcow |
 | `RDPGW_HOSTS` | ✅ | – | RDP hosts the gateway may connect to, separated by spaces (no commas) with port, e.g. `desktop-pc:3389 10.0.0.20:3389` | rdpgw |
 | `RDPGW_SESSION_KEY` | ✅ | – | Session key, exactly 32 characters. Generate: `openssl rand -hex 16` | rdpgw |
 | `RDPGW_SESSION_ENCRYPTION_KEY` | ✅ | – | Session encryption key, 32 characters, different from the others | rdpgw |
